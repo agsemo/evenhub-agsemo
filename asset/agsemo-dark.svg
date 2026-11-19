@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+    <title>agsemo — contextual agent mark</title>
+    <desc>Two complementary open frames protect a distinct central decision node. Symbolizes one agent mechanism serving
+        different contexts with explicit permission to act.
+    </desc>
+    <path fill="#22282a" d="M0 0h1024v1024H0z"/>
+    <path fill="none" stroke="#f2efe8" stroke-linecap="square" stroke-linejoin="round" stroke-width="100"
+          d="M300 605V392c0-66 26-92 92-92h212M724 419v213c0 66-26 92-92 92H420"/>
+    <rect width="96" height="96" x="464" y="464" fill="#e47b54" rx="24"/>
+</svg>

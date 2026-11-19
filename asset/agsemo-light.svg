@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+    <title>agsemo — contextual agent mark, light version</title>
+    <path fill="#f2efe8" d="M0 0h1024v1024H0z"/>
+    <path fill="none" stroke="#22282a" stroke-linecap="square" stroke-linejoin="round" stroke-width="100"
+          d="M300 605V392c0-66 26-92 92-92h212M724 419v213c0 66-26 92-92 92H420"/>
+    <rect width="96" height="96" x="464" y="464" fill="#c65f3b" rx="24"/>
+</svg>
