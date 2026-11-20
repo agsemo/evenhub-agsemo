@@ -100,24 +100,6 @@ test('error responses use the stable error shape and still carry CORS headers', 
   }
 });
 
-test('unimplemented routes answer 501 NOT_IMPLEMENTED', async () => {
-  const server = await startTestServer();
-  try {
-    const res = await fetch(`${server.baseUrl}/v1/pairing/sessions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    assert.equal(res.status, 501);
-    assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'NOT_IMPLEMENTED');
-
-    const webhook = await fetch(`${server.baseUrl}/v1/webhooks/telegram`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    assert.equal(webhook.status, 501);
-  } finally {
-    await server.close();
-  }
-});
-
 test('session routes need a bearer token and resolve it to a principal', async () => {
   const principal = { id: 'prn_1', workspaceId: 'ws_1', scopes: ['inbox:read' as const] };
   const server = await startTestServer({
@@ -136,8 +118,10 @@ test('session routes need a bearer token and resolve it to a principal', async (
     assert.equal((await fetch(url)).status, 401);
     assert.equal((await fetch(url, { headers: { Authorization: 'Bearer bad-token' } })).status, 401);
     assert.equal((await fetch(url, { headers: { Authorization: 'Basic good-token' } })).status, 401);
-    // A valid token passes auth and reaches the (still unimplemented) handler.
-    assert.equal((await fetch(url, { headers: { Authorization: 'Bearer good-token' } })).status, 501);
+    // A valid token passes auth and reaches the handler.
+    const granted = await fetch(url, { headers: { Authorization: 'Bearer good-token' } });
+    assert.equal(granted.status, 200);
+    assert.deepEqual(((await granted.json()) as { items: unknown[] }).items, []);
     // Tokens in the URL are never accepted.
     assert.equal((await fetch(`${url}?token=good-token`)).status, 401);
   } finally {
@@ -163,7 +147,7 @@ test('request bodies are limited and must be JSON', async () => {
     assert.equal(wrongType.status, 415);
 
     const ok = await post('{}');
-    assert.equal(ok.status, 501);
+    assert.equal(ok.status, 201);
   } finally {
     await server.close();
   }

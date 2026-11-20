@@ -25,6 +25,7 @@ test('parses origins, bot id and ids as strings', () => {
     TELEGRAM_MODE: 'polling',
     TELEGRAM_BOT_TOKEN: '7000000001:abcdefghijklmnopqrstuvwxyz012345',
     TELEGRAM_ALLOWED_CHAT_ID: '-1001234567890',
+    TELEGRAM_OWNER_USER_IDS: '5000000001',
   });
   assert.deepEqual(config.http.allowedOrigins, ['https://a.example.test', 'http://localhost:5173']);
   assert.equal(config.telegram.botId, '7000000001');
@@ -81,4 +82,32 @@ test('TRUST_PROXY is off by default and must be a boolean', () => {
   assert.equal(loadConfig({}).http.trustProxy, false);
   assert.equal(loadConfig({ TRUST_PROXY: 'true' }).http.trustProxy, true);
   assert.throws(() => loadConfig({ TRUST_PROXY: 'maybe' }), /TRUST_PROXY/);
+});
+
+test('a running Telegram integration with an allowed chat needs an explicit owner list', () => {
+  const base = { TELEGRAM_BOT_TOKEN: '7000000001:abcdefghijklmnopqrstuvwxyz012345', TELEGRAM_ALLOWED_CHAT_ID: '-1001234567890' };
+  for (const mode of ['polling', 'webhook']) {
+    const env = { ...base, TELEGRAM_MODE: mode, TELEGRAM_WEBHOOK_SECRET: 'hook-secret' };
+    assert.throws(() => loadConfig(env), /TELEGRAM_OWNER_USER_IDS is required/, mode);
+    assert.deepEqual(loadConfig({ ...env, TELEGRAM_OWNER_USER_IDS: '5000000001' }).telegram.ownerUserIds, ['5000000001']);
+  }
+  // With Telegram off nothing can reach the binding, and without an allowed chat there is nothing to own.
+  assert.doesNotThrow(() => loadConfig({ TELEGRAM_ALLOWED_CHAT_ID: '-1001234567890' }));
+  assert.doesNotThrow(() => loadConfig({ TELEGRAM_MODE: 'polling', TELEGRAM_BOT_TOKEN: base.TELEGRAM_BOT_TOKEN }));
+});
+
+test('endpoints that receive secrets must use https, or http only on a loopback host', () => {
+  for (const name of ['TELEGRAM_API_BASE_URL', 'NOTION_API_BASE_URL', 'PLANNER_API_BASE_URL', 'STT_API_BASE_URL']) {
+    for (const ok of ['https://api.example.test', 'http://127.0.0.1:9000', 'http://localhost:9000/', 'http://[::1]:9000']) {
+      assert.doesNotThrow(() => loadConfig({ [name]: ok }), `${name} ${ok}`);
+    }
+    for (const bad of ['http://api.example.test', 'http://10.0.0.5:9000', 'http://localhost.example.test']) {
+      assert.throws(() => loadConfig({ [name]: bad }), new RegExp(`${name} must use https`), `${name} ${bad}`);
+    }
+  }
+  // A rejected value is reported with the other problems, not thrown later by an adapter.
+  assert.throws(
+    () => loadConfig({ NOTION_API_BASE_URL: 'http://notion.example.test', PORT: 'abc' }),
+    (error: unknown) => error instanceof ConfigError && error.problems.length === 2,
+  );
 });

@@ -1,0 +1,31 @@
+{
+  "name": "agsemo-g2",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "agsemo client for Even Realities G2 glasses",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.smoke.json",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "simulate": "evenhub-simulator http://localhost:5173",
+    "smoke": "node scripts/smoke.ts",
+    "pack": "npm run build && node scripts/stamp-manifest.ts && evenhub pack .build/app.json dist --sdk-ver 0.0.16 -o agsemo.ehpk",
+    "smoke:ui": "node scripts/smoke-ui.ts"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.2.0",
+    "@evenrealities/evenhub-simulator": "0.9.5",
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3",
+    "vite": "5.4.21"
+  }
+}

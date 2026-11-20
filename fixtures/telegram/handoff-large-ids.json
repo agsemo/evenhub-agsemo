@@ -1,0 +1,25 @@
+{
+  "update_id": 4503599627370495,
+  "message": {
+    "message_id": 2147483649,
+    "from": {
+      "id": 4503599627370495,
+      "is_bot": false,
+      "first_name": "Big"
+    },
+    "chat": {
+      "id": -4503599627370495,
+      "type": "group",
+      "title": "Project group"
+    },
+    "date": 1795600000,
+    "text": "/handoff@agsemo_test_bot Large identifiers must survive",
+    "entities": [
+      {
+        "type": "bot_command",
+        "offset": 0,
+        "length": 24
+      }
+    ]
+  }
+}

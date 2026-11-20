@@ -17,7 +17,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/g2/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       # Runs the valid and invalid fixtures against the schemas and the validator, plus every other test.
       - run: npm test
+      # The G2 app is a separate package. Its tests and the smoke script also import server code,
+      # so the root install above must run first.
+      - run: npm ci
+        working-directory: apps/g2
+      - run: npm run typecheck
+        working-directory: apps/g2
+      - run: npm test
+        working-directory: apps/g2
+      - run: npm run build
+        working-directory: apps/g2

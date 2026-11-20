@@ -1,0 +1,149 @@
+# Provider gate check (issue #5)
+
+`scripts/check-providers.ts` proves that the planner provider and the speech-to-text option work with synthetic data. It
+sends nothing real: the planner request is a three-line invented chat, the audio is a spoken sentence you generate
+yourself. It never prints a key, never takes a key as an argument, and prints redacted request and response summaries
+plus one evidence line for the gate issue.
+
+## Configure
+
+Keys go into the local `.env` (ignored by git), never into the issue, a shell argument or a commit. Variables are the
+ones in `.env.example`:
+
+| Variable | Meaning |
+|---|---|
+| `PLANNER_PROVIDER` | `anthropic` or `openrouter`. `none` makes the planner check `NOT_RUN`. |
+| `PLANNER_API_KEY` | Key for that provider. |
+| `PLANNER_API_BASE_URL` | Optional. Defaults to `https://api.anthropic.com` or `https://openrouter.ai/api`. A trailing `/v1` is ignored. |
+| `PLANNER_MODEL` | Exact model id. Leave empty on the first run to list the ids your key can use. |
+| `STT_API_KEY` | OpenAI key. Not needed for a self-hosted server. |
+| `STT_API_BASE_URL` | Empty means `https://api.openai.com`. For a self-hosted server, its HTTPS base URL. |
+| `STT_MODEL` | Exact transcription model id of the chosen option. |
+
+A self-hosted server must expose the OpenAI-compatible route `POST <base>/v1/audio/transcriptions` with multipart fields
+`file` and `model`, answering JSON with a `text` field. If its route differs, put the full URL ending in
+`/audio/transcriptions` into `STT_API_BASE_URL`. Plain `http` is accepted only on loopback, for a server on the same host.
+
+## Create the synthetic WAV
+
+The speech check needs a 16 kHz, mono, 16-bit PCM WAV, the same shape the glasses path produces. On macOS:
+
+```sh
+say -o sample.wav --data-format=LEI16@16000 "Please send the vendor checklist to Bob by Friday"
+```
+
+The script reads the header and refuses anything that is not 16 kHz mono 16-bit, shorter than 0.3 s or longer than 15 s.
+`sample.wav` is not committed. Do not record real people or real work talk.
+
+## Run
+
+```sh
+# first run: list the model ids the planner key can use
+npm run check:providers -- --only planner
+
+# set PLANNER_MODEL and STT_MODEL, then run both checks
+npm run check:providers -- --audio sample.wav \
+  --expect "Please send the vendor checklist to Bob by Friday" \
+  --owner "<name>" --evidence-ref "<link to the issue comment>"
+```
+
+| Option | Effect |
+|---|---|
+| `--only planner` or `--only stt` | Run one check. The evidence line then reports `PARTIAL`. |
+| `--audio <path>` | WAV file, default `sample.wav`. |
+| `--expect <phrase>` | The phrase spoken in the sample. Required for a speech `PASS`: the transcript must contain at least 60 percent of its words. |
+| `--owner`, `--evidence-ref` | Fill those fields of the evidence line. Both default to `unset`; the script does not invent names or links. |
+| `--timeout-ms <n>` | Per-request timeout, default 60000. |
+
+Exit codes: `0` every selected check passed, `1` a check failed, `2` `NOT_RUN`: a key, model, sample or `--expect` is
+missing, or the run was inconclusive. A rate limit, a provider 5xx or 529, a network error, a timeout and a dropped
+connection are inconclusive (the summary says so), not a failed gate: rerun. Wrong keys, bad requests, invalid or refused
+output remain `FAIL`. Requests never follow redirects, so a key cannot be forwarded to another origin.
+
+## What each check does
+
+Planner, Anthropic: `GET /v1/models` (all pages) records the exact ids and their lifecycle. If `PLANNER_MODEL` is set and
+listed, one `POST /v1/messages` sends the synthetic request with `output_config.format` of type `json_schema`. The header
+`anthropic-version` is `2026-10-21` (override with `--anthropic-version`). No sampling parameters are sent.
+
+Planner, OpenRouter: `GET /v1/models` to confirm the id, then one `POST /v1/chat/completions` with a strict
+`response_format` JSON schema and `provider: { require_parameters: true, data_collection: "deny" }`, so the request only
+reaches endpoints that support structured output and do not retain data.
+
+The answer must parse as JSON and satisfy `contracts/planner-draft.schema.json`: reply text, task name, due candidate
+(date or null), ambiguity flags, evidence refs, clarification flag. The provider receives a reduced copy of the schema
+(length, count and pattern limits moved into field descriptions, because constrained-output modes reject them); the full
+schema is applied to the result locally. The script also checks that the due date is a real calendar date and that every
+evidence ref was in the input. It also rejects a due date in the past, a due date other than 2026-11-27 for the synthetic
+"by Friday" unless `DUE_UNCLEAR` is flagged, a clarification request without a flag, invisible or direction-control
+characters, and text over the limits counted in UTF-16 code units (an emoji counts as 2, the unit the server's outbox
+validator uses). A refusal, a cut-off, an extra field or an unknown ref is a `FAIL`.
+
+Speech: one multipart `POST /v1/audio/transcriptions` with the WAV and the model id. The check passes only with `--expect`:
+the transcript must match at least 60 percent of the phrase's words. Without it the call is made and recorded but the
+result is `NOT_RUN`, because a non-empty transcript alone would also pass for silence the provider invents text for.
+A sample with no sound is refused before any request. Note on model names: the current OpenAI speech-to-text
+guide recommends `gpt-transcribe` and lists `whisper-1` among models that shut down on 2027-02-26. The model is your
+choice, set it in `STT_MODEL` and record the exact id.
+
+A planner endpoint on a loopback address is reported as `NOT_RUN`, so a local fake can never be recorded as a provider
+check. A speech endpoint on loopback is allowed (a self-hosted server on the same host) and is marked
+`stt_endpoint=loopback` in the configuration field.
+
+## Evidence line
+
+The last line of the output is ready to paste into the issue:
+
+```text
+check; status; owner; decided_at; configuration; evidence_ref; next_action
+```
+
+`status` is `PASS`, `FAIL`, `NOT_RUN`, or `PARTIAL` (one check passed, the other did not run). The gate stays open unless
+the status is `PASS`. `configuration` holds the provider, endpoint, exact model ids and anthropic-version, no keys. Attach
+the redacted request and response summaries printed above it. If a field would be invented, the script prints `unset`:
+fill it in by hand.
+
+## Data terms (manual, owner confirms)
+
+The script cannot judge data terms. Summaries below were read from the linked pages on 2026-11-20 and paraphrased. They
+are a starting point: the owner opens each page, confirms the lines still hold, and posts the summary for the chosen
+provider in the issue. Terms change, so the date matters.
+
+- Anthropic ([API data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)), as of
+  2026-11-20. Prompts and outputs are not stored by default, except for a few newer models that require 30-day
+  retention. Retained data is not used for training without express permission. Zero data retention is an arrangement
+  for eligible features, arranged with the account contact; flagged content can be kept up to 2 years regardless. The
+  page notes that JSON schemas used for structured outputs are cached separately from message content, so no private
+  data belongs in the schema (the planner draft schema holds none).
+- OpenAI ([API data controls](https://developers.openai.com/api/docs/guides/your-data)), as of 2026-11-20. Abuse
+  monitoring logs are kept up to 30 days by default; the audio transcription endpoints are shown without that
+  retention. API data is not used for training unless the organization opts in. Zero data retention needs approval
+  from OpenAI and is then enabled per organization or project.
+- OpenRouter ([provider routing and data collection](https://openrouter.ai/docs/features/provider-routing)), as of
+  2026-11-20. Routing is per request: `data_collection: "deny"` (used by the script) limits routing to providers that
+  do not collect data, `zdr: true` limits it to zero-retention endpoints. The default is `allow`, and some upstream
+  providers may keep or train on prompts. The page says its policy tags are a best understanding, not each provider's
+  own statement, and it did not state how long OpenRouter itself keeps prompts, so the owner should check that.
+
+Not verified by the script or by this summary: the retention actually applied to the owner's account or project.
+
+Also record whether the rules of the event allow a hosted speech-to-text API. If they do not, use the
+self-hosted option or the text fallback, and do not claim voice input.
+
+### Issue comment for #5
+
+Fill the angle-bracket slots after reading the chosen provider's page. Keep keys and `.env` contents out of it.
+
+```text
+Provider data terms
+planner provider: <anthropic | openrouter>, model: <exact id>, page: <link>, read on <YYYY-MM-DD>
+- retention: <what is kept and for how long, default>
+- training use: <whether API data is used for training, and the opt-in rule>
+- zero retention: <available or not, how it is requested, status for our account>
+speech provider: <openai | self-hosted>, model: <exact id>, page: <link>, read on <YYYY-MM-DD>
+- retention: <...>
+- training use: <...>
+- zero retention: <...>
+event rule on hosted speech-to-text: <allowed | not allowed | unanswered>, source: <link>
+owner: <name>
+```

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,14 +9,35 @@ export type Db = DatabaseSync;
 
 export const MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
 
-/** Opens SQLite with WAL, foreign keys and a busy timeout. Use ':memory:' for throwaway databases. */
+/**
+ * Opens SQLite with WAL, foreign keys and a busy timeout. Use ':memory:' for throwaway databases.
+ * The directory is created 0700 and the file 0600, whatever the umask of the process: the file holds
+ * message text and token hashes.
+ *
+ * synchronous = FULL syncs the WAL on every commit. The outbox marks a step SENDING and commits before
+ * the provider call, and that mark has to survive a power loss, or the step would be sent twice.
+ *
+ * Nothing else may write to the file while the server runs (see acquireInstanceLock): the driver is
+ * synchronous, so a writer in another process stalls the whole event loop until the busy timeout.
+ */
 export function openDatabase(path: string): Db {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
+  if (path === ':memory:') return configure(new DatabaseSync(path));
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const previousMask = process.umask(0o077);
+  try {
+    const db = configure(new DatabaseSync(path));
+    chmodSync(path, 0o600);
+    return db;
+  } finally {
+    process.umask(previousMask);
+  }
+}
+
+function configure(db: Db): Db {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec('PRAGMA busy_timeout = 5000');
-  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec('PRAGMA busy_timeout = 1000');
+  db.exec('PRAGMA synchronous = FULL');
   return db;
 }
 
@@ -86,11 +107,19 @@ export function transaction<T>(db: Db, fn: () => T): T {
     return result;
   } catch (error) {
     depths.set(db, depth);
-    if (depth === 0) {
-      db.exec('ROLLBACK');
-    } else {
-      db.exec(`ROLLBACK TO ${savepoint}`);
-      db.exec(`RELEASE ${savepoint}`);
+    // SQLite rolls a transaction back by itself on some failures (disk full, I/O error). Rolling back
+    // again would throw and hide the error that caused it, so only an open transaction is rolled back.
+    if (db.isTransaction) {
+      try {
+        if (depth === 0) {
+          db.exec('ROLLBACK');
+        } else {
+          db.exec(`ROLLBACK TO ${savepoint}`);
+          db.exec(`RELEASE ${savepoint}`);
+        }
+      } catch {
+        // The original error is the one worth reporting.
+      }
     }
     throw error;
   }

@@ -1,4 +1,3 @@
-import { isApiError } from '../../../src/agsemo/core/errors.ts';
 import type { Logger } from '../../../src/agsemo/core/ports.ts';
 
 export interface Loop {
@@ -13,8 +12,7 @@ export interface LoopOptions {
 }
 
 /**
- * Runs `run` repeatedly, never overlapping itself. A NOT_IMPLEMENTED error ends the loop quietly
- * after one warning, any other error is logged and the loop continues.
+ * Runs `run` repeatedly, never overlapping itself. An error is logged and the loop continues.
  */
 export function startLoop(options: LoopOptions): Loop {
   let stopped = false;
@@ -33,11 +31,6 @@ export function startLoop(options: LoopOptions): Loop {
     try {
       await options.run();
     } catch (error) {
-      if (isApiError(error) && error.code === 'NOT_IMPLEMENTED') {
-        options.logger.warn('loop.disabled', { loop: options.name, reason: 'not implemented' });
-        stopped = true;
-        return;
-      }
       options.logger.error('loop.error', { loop: options.name, error });
     }
     schedule(options.intervalMs);

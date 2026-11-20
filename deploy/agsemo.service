@@ -1,0 +1,68 @@
+# systemd unit for the agsemo API and worker: one Node process, one SQLite file on the persistent volume.
+# Install as /etc/systemd/system/agsemo.service. See deploy/README.md for the order of steps.
+#
+# Paths assumed here, change them in this file if the layout differs:
+#   /opt/agsemo              checked-out code with production dependencies installed
+#   /etc/agsemo/agsemo.env   environment file, mode 0600, owner root (holds the secrets; systemd reads it as root)
+#   /var/lib/agsemo          mount point of the persistent volume (holds agsemo.db and .volume-marker)
+
+[Unit]
+Description=agsemo API and worker
+Documentation=file:///opt/agsemo/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+# Never start on the root disk by accident: the unit needs the volume mounted and the marker file present.
+RequiresMountsFor=/var/lib/agsemo
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=agsemo
+Group=agsemo
+WorkingDirectory=/opt/agsemo
+EnvironmentFile=/etc/agsemo/agsemo.env
+Environment=NODE_ENV=production
+# DATABASE_PATH must be /var/lib/agsemo/agsemo.db in the environment file. The marker proves the volume is the
+# real one and not an empty directory on the root disk.
+ExecStartPre=/usr/bin/test -f /var/lib/agsemo/.volume-marker
+# Check the path with `command -v node` and change it if Node 24 lives elsewhere.
+ExecStart=/usr/bin/node apps/server/src/main.ts
+Restart=on-failure
+RestartSec=3
+# Longer than the 45 s limit of one provider call: on stop the worker finishes the step it is on and starts no new one.
+TimeoutStopSec=60
+KillSignal=SIGTERM
+
+# The service user owns the volume directory and nothing else.
+StateDirectory=agsemo
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening. MemoryDenyWriteExecute is left off on purpose: the JavaScript engine needs executable memory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+{
+  "update_id": 900004,
+  "edited_message": {
+    "message_id": 42,
+    "from": {
+      "id": 5000000001,
+      "is_bot": false,
+      "first_name": "Alex",
+      "username": "alex_example"
+    },
+    "chat": {
+      "id": -1001234567890,
+      "type": "supergroup",
+      "title": "Project group"
+    },
+    "date": 1795600000,
+    "text": "/handoff@agsemo_test_bot Please send the Q4 numbers to Sam by Monday",
+    "entities": [
+      {
+        "type": "bot_command",
+        "offset": 0,
+        "length": 24
+      }
+    ]
+  }
+}

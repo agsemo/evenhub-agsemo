@@ -1,0 +1,23 @@
+{
+  "update_id": 900030,
+  "my_chat_member": {
+    "chat": {
+      "id": -1001234567890,
+      "type": "supergroup",
+      "title": "Project group"
+    },
+    "from": {
+      "id": 5000000001,
+      "is_bot": false,
+      "first_name": "Alex",
+      "username": "alex_example"
+    },
+    "date": 1795600000,
+    "old_chat_member": {
+      "status": "left"
+    },
+    "new_chat_member": {
+      "status": "member"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "package_id": "com.agsemo.assistant",
+  "edition": "202601",
+  "name": "agsemo",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Talks to the agsemo server to read the handoff inbox and confirm replies.",
+      "whitelist": ["https://api.example.invalid"]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Captures a short voice instruction while the user holds push-to-talk."
+    }
+  ],
+  "supported_languages": ["en"]
+}

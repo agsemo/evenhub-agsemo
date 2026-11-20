@@ -58,7 +58,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200,
-          "pattern": "^(?=.*\\S)[^\\u0000-\\u001F\\u007F]+$"
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001F\\u007F\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF]+$"
         },
         "due": {
           "type": ["string", "null"],
@@ -77,7 +77,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF]+$"
         }
       }
     }

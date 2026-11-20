@@ -1,4 +1,5 @@
 import { PROPOSAL_TTL_MS } from '../../../contracts/agsemo.types.ts';
+import { isSafeApiBaseUrl } from '../../../src/adapters/notion/base-url.ts';
 
 // Environment parsing. Every variable is documented in .env.example.
 // Secrets live only in this object and must never be logged or returned over HTTP.
@@ -41,6 +42,8 @@ export interface Config {
     webhookSecret: string | null;
     allowedChatId: string | null;
     allowedThreadId: string | null;
+    /** Telegram user ids (decimal strings) that may take over the allowed chat binding when they pair. Required whenever Telegram is on and an allowed chat is set. */
+    ownerUserIds: string[];
   };
   notion: {
     token: string | null;
@@ -124,6 +127,23 @@ class Reader {
     return raw;
   }
 
+  /** A comma-separated list of positive decimal Telegram user ids. */
+  userIdList(name: string): string[] {
+    const raw = this.str(name);
+    if (raw === null) return [];
+    const ids: string[] = [];
+    for (const part of raw.split(',')) {
+      const candidate = part.trim();
+      if (!candidate) continue;
+      if (!/^[1-9]\d{0,19}$/.test(candidate)) {
+        this.problems.push(`${name} must be a comma-separated list of decimal Telegram user ids`);
+        return [];
+      }
+      if (!ids.includes(candidate)) ids.push(candidate);
+    }
+    return ids;
+  }
+
   bool(name: string, fallback: boolean): boolean {
     const raw = this.str(name)?.toLowerCase();
     if (raw === undefined) return fallback;
@@ -144,6 +164,17 @@ class Reader {
       this.problems.push(`${name} must be an http(s) URL`);
       return fallback;
     }
+  }
+
+  /** Like url(), but for endpoints that receive a secret: https, or plain http on a loopback host only. */
+  secureUrl(name: string, fallback: string | null): string | null {
+    const value = this.url(name, fallback);
+    if (value === null || value === fallback) return value;
+    if (!isSafeApiBaseUrl(value)) {
+      this.problems.push(`${name} must use https, or http only for localhost, 127.0.0.1 or [::1]`);
+      return fallback;
+    }
+    return value;
   }
 
   timezone(name: string, fallback: string): string {
@@ -198,6 +229,12 @@ export function loadConfig(env: Env = process.env): Config {
     r.problems.push('TELEGRAM_WEBHOOK_SECRET may contain only A-Z, a-z, 0-9, _ and -');
   }
 
+  const allowedChat = r.telegramId('TELEGRAM_ALLOWED_CHAT_ID', 'chat');
+  const ownerUserIds = r.userIdList('TELEGRAM_OWNER_USER_IDS');
+  if (telegramMode !== 'off' && allowedChat !== null && ownerUserIds.length === 0) {
+    r.problems.push('TELEGRAM_OWNER_USER_IDS is required when TELEGRAM_MODE is not off and TELEGRAM_ALLOWED_CHAT_ID is set');
+  }
+
   const notionToken = r.str('NOTION_TOKEN');
   const notionDataSource = r.str('NOTION_DATA_SOURCE_ID');
   if (notionToken !== null && notionDataSource === null) {
@@ -229,7 +266,7 @@ export function loadConfig(env: Env = process.env): Config {
     sessionTtlSeconds: r.int('SESSION_TTL_SECONDS', 86_400, 60, 604_800),
     retention: {
       textHours: r.int('RETENTION_TEXT_HOURS', 24, 1, 720),
-      audioMinutes: r.int('RETENTION_AUDIO_MINUTES', 60, 1, 1440),
+      audioMinutes: r.int('RETENTION_AUDIO_MINUTES', 60, 1, 60),
       receiptDays: r.int('RETENTION_RECEIPT_DAYS', 7, 1, 90),
       intervalMs: r.int('RETENTION_INTERVAL_MS', 300_000, 1000, 86_400_000),
     },
@@ -239,14 +276,15 @@ export function loadConfig(env: Env = process.env): Config {
       botToken,
       botId,
       botUsername: r.str('TELEGRAM_BOT_USERNAME')?.replace(/^@/, '') ?? null,
-      apiBaseUrl: r.url('TELEGRAM_API_BASE_URL', 'https://api.telegram.org')!,
+      apiBaseUrl: r.secureUrl('TELEGRAM_API_BASE_URL', 'https://api.telegram.org')!,
       webhookSecret,
-      allowedChatId: r.telegramId('TELEGRAM_ALLOWED_CHAT_ID', 'chat'),
+      allowedChatId: allowedChat,
       allowedThreadId: r.telegramId('TELEGRAM_ALLOWED_THREAD_ID', 'topic'),
+      ownerUserIds,
     },
     notion: {
       token: notionToken,
-      apiBaseUrl: r.url('NOTION_API_BASE_URL', 'https://api.notion.com')!,
+      apiBaseUrl: r.secureUrl('NOTION_API_BASE_URL', 'https://api.notion.com')!,
       apiVersion: r.text('NOTION_API_VERSION', '2025-09-03'),
       dataSourceId: notionDataSource,
       project: r.str('NOTION_PROJECT'),
@@ -254,12 +292,12 @@ export function loadConfig(env: Env = process.env): Config {
     planner: {
       provider: plannerProvider,
       apiKey: plannerKey,
-      apiBaseUrl: r.url('PLANNER_API_BASE_URL', null),
+      apiBaseUrl: r.secureUrl('PLANNER_API_BASE_URL', null),
       model: r.str('PLANNER_MODEL'),
     },
     stt: {
       apiKey: r.str('STT_API_KEY'),
-      apiBaseUrl: r.url('STT_API_BASE_URL', null),
+      apiBaseUrl: r.secureUrl('STT_API_BASE_URL', null),
       model: r.str('STT_MODEL'),
     },
   };

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agsemo:schema:planner-draft",
+  "title": "PlannerDraft",
+  "description": "Structured output requested from the planner model. It is untrusted text, never an action: the server maps it to a candidate plan and validates it before anything is proposed. The model sees no tokens and creates no target ids.",
+  "type": "object",
+  "required": ["replyText", "taskName", "dueCandidate", "ambiguityFlags", "evidenceRefs", "needsClarification"],
+  "additionalProperties": false,
+  "properties": {
+    "replyText": {
+      "description": "Short reply to post in the chat thread, plain text, in English unless the request is in another language. At most 4096 UTF-16 code units, so an emoji counts as 2. No invisible or direction-control characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u061C\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF\\uD800-\\uDFFF]+$"
+    },
+    "taskName": {
+      "description": "Task title for the task tracker, one line, imperative, at most 200 UTF-16 code units, so an emoji counts as 2. No invisible or direction-control characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?=.*\\S)[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF\\uD800-\\uDFFF]+$"
+    },
+    "dueCandidate": {
+      "description": "Due date as YYYY-MM-DD, or YYYY-MM-DDTHH:MM in the given timezone, or null when the request names no usable date. A candidate only: the server checks it.",
+      "type": ["string", "null"],
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?)?$"
+    },
+    "ambiguityFlags": {
+      "description": "Reasons the draft needs a human look. Empty when nothing is unclear.",
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "enum": ["DUE_UNCLEAR", "RECIPIENT_UNCLEAR", "TEXT_UNCLEAR"] }
+    },
+    "evidenceRefs": {
+      "description": "Ids of the supplied evidence snippets the draft relies on. Only ids that appear in the input.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$" }
+    },
+    "needsClarification": {
+      "description": "True when the request is too unclear to draft safely and a person should clarify first.",
+      "type": "boolean"
+    }
+  }
+}

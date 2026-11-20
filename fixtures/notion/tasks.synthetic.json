@@ -1,0 +1,53 @@
+[
+  {
+    "title": "Review the launch checklist",
+    "status": "Todo",
+    "project": "Apollo",
+    "due": {
+      "start": "2026-11-27",
+      "time_zone": null
+    },
+    "source": null
+  },
+  {
+    "title": "Confirm venue access list",
+    "status": "Doing",
+    "project": "Apollo",
+    "due": {
+      "start": "2026-11-26T15:00:00",
+      "time_zone": "Europe/Berlin"
+    },
+    "source": "https://t.me/c/1234567890/42"
+  },
+  {
+    "title": "Send the revised timeline to the team",
+    "status": "Todo",
+    "project": "Apollo",
+    "due": null,
+    "source": null
+  },
+  {
+    "title": "Archive last quarter's notes",
+    "status": "Done",
+    "project": "Apollo",
+    "due": null,
+    "source": null
+  },
+  {
+    "title": "Draft the demo script",
+    "status": "Todo",
+    "project": "Borealis",
+    "due": {
+      "start": "2026-12-01T09:30:00.000+00:00",
+      "time_zone": null
+    },
+    "source": null
+  },
+  {
+    "title": "Collect feedback from testers",
+    "status": "Doing",
+    "project": "Borealis",
+    "due": null,
+    "source": null
+  }
+]

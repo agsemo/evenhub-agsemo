@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,10 +8,19 @@ import { openDatabase, runMigrations, transaction } from './db.ts';
 import type { Db } from './db.ts';
 
 const clock = createTestClock();
+const MIGRATION_FILES = readdirSync(new URL('./migrations/', import.meta.url))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+// The complete table set. A new table must be added here on purpose, together with its coverage by
+// /forget and retention in tests/e2e/privacy-sweep.test.ts. The ten product tables come from the schema,
+// pairing_failures backs the pairing brute-force limits, audio_buffers is the one-hour audio holding area
+// (the server does not write to it today) and schema_migrations tracks applied files.
 const TABLES = [
+  'audio_buffers',
   'consents',
   'inbox_updates',
   'outbox_steps',
+  'pairing_failures',
   'pairing_sessions',
   'principals',
   'proposals',
@@ -41,8 +50,10 @@ test('#8 AC4 migrations apply on an empty database file and are idempotent on re
   try {
     const first = openDatabase(path);
     const result = runMigrations(first, clock);
-    assert.deepEqual(result.applied, ['001_init.sql']);
-    assert.deepEqual(tableNames(first), TABLES);
+    assert.deepEqual(result.applied, MIGRATION_FILES);
+    assert.equal(MIGRATION_FILES[0], '001_init.sql');
+    const tables = tableNames(first);
+    assert.deepEqual(tables, TABLES);
     assert.equal((first.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
     assert.equal((first.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1);
     assert.deepEqual(runMigrations(first, clock).applied, []);
@@ -50,7 +61,7 @@ test('#8 AC4 migrations apply on an empty database file and are idempotent on re
 
     const second = openDatabase(path);
     assert.deepEqual(runMigrations(second, clock).applied, []);
-    assert.equal((second.prepare('SELECT count(*) AS n FROM schema_migrations').get() as { n: number }).n, 1);
+    assert.equal((second.prepare('SELECT count(*) AS n FROM schema_migrations').get() as { n: number }).n, MIGRATION_FILES.length);
     second.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -312,5 +323,50 @@ test('a binding for a chat can be replaced after it is revoked, and a live one s
     .prepare("SELECT id FROM source_bindings WHERE source = 'telegram' AND chat_id = ? AND thread_id IS ? AND revoked_at IS NULL")
     .get('-100', null) as { id: string };
   assert.equal(live.id, 'b5');
+  db.close();
+});
+
+test('the database directory and file are private whatever the umask of the process', () => {
+  const dir = tempDir();
+  const path = join(dir, 'state', 'agsemo.db');
+  const previous = process.umask(0o022);
+  try {
+    const db = openDatabase(path);
+    runMigrations(db, clock);
+    db.prepare("INSERT INTO consents (id, telegram_user_id, policy_version, granted_at) VALUES ('c', '1', 'v', 'now')").run();
+    assert.equal(statSync(join(dir, 'state')).mode & 0o777, 0o700);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(statSync(`${path}-wal`).mode & 0o077, 0, 'the WAL file is not readable by others');
+    // A committed write is synced on every commit, so a SENDING mark survives a power loss.
+    assert.equal((db.prepare('PRAGMA synchronous').get() as { synchronous: number }).synchronous, 2);
+    db.close();
+  } finally {
+    process.umask(previous);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rollback after SQLite already ended the transaction keeps the original error', () => {
+  const db = migrated();
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        db.exec('ROLLBACK');
+        throw new Error('root cause');
+      }),
+    /root cause/,
+  );
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        transaction(db, () => {
+          db.exec('ROLLBACK');
+          throw new Error('inner root cause');
+        });
+      }),
+    /inner root cause/,
+  );
+  // The bookkeeping is intact: the next transaction works.
+  assert.equal(transaction(db, () => 7), 7);
   db.close();
 });

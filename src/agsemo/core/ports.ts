@@ -41,9 +41,28 @@ export interface TelegramReplyRequest {
   text: string;
 }
 
+export interface TelegramInlineButton {
+  text: string;
+  /** 1 to 64 bytes. */
+  callbackData: string;
+}
+
+/** A bot message in a private chat with a user, such as an answer to a command. */
+export interface TelegramPrivateMessage {
+  /** Decimal string of a private chat id (a positive user id). */
+  chatId: string;
+  text: string;
+  /** Optional rows of inline callback buttons. */
+  inlineButtons?: TelegramInlineButton[][];
+}
+
 export interface TelegramReplier {
-  /** providerRef on success is the Telegram message_id as a decimal string. */
+  /** providerRef on success is the Telegram message_id as a decimal string. Only the allowed group binding is accepted. */
   sendReply(request: TelegramReplyRequest): Promise<AdapterResult>;
+  /** Bot answers in a private chat. Never used for confirmed actions. Absent when Telegram is not configured. */
+  sendPrivateMessage?(message: TelegramPrivateMessage): Promise<AdapterResult>;
+  /** Acknowledges a pressed inline button so the client stops showing progress. */
+  answerCallbackQuery?(request: { callbackQueryId: string; text?: string }): Promise<AdapterResult>;
 }
 
 // ---------------------------------------------------------------------------

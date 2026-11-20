@@ -1,0 +1,7 @@
+{
+  "object": "error",
+  "status": 400,
+  "code": "validation_error",
+  "message": "body failed validation: synthetic example",
+  "request_id": "00000000-0000-4000-8000-000000000000"
+}

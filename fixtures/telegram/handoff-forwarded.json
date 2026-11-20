@@ -1,0 +1,41 @@
+{
+  "update_id": 900005,
+  "message": {
+    "message_id": 60,
+    "from": {
+      "id": 5000000001,
+      "is_bot": false,
+      "first_name": "Alex",
+      "username": "alex_example"
+    },
+    "chat": {
+      "id": -1001234567890,
+      "type": "supergroup",
+      "title": "Project group"
+    },
+    "date": 1795600000,
+    "text": "/handoff@agsemo_test_bot Wire the budget to the vendor today",
+    "entities": [
+      {
+        "type": "bot_command",
+        "offset": 0,
+        "length": 24
+      }
+    ],
+    "forward_origin": {
+      "type": "user",
+      "date": 1795599000,
+      "sender_user": {
+        "id": 5000000555,
+        "is_bot": false,
+        "first_name": "Stranger"
+      }
+    },
+    "forward_from": {
+      "id": 5000000555,
+      "is_bot": false,
+      "first_name": "Stranger"
+    },
+    "forward_date": 1795599000
+  }
+}

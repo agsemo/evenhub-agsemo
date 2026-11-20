@@ -1,8 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createTelegramPoller } from '../../../src/adapters/telegram/index.ts';
-import type { TelegramPoller } from '../../../src/adapters/telegram/index.ts';
+import type { TelegramPoller, TelegramPollerStatus } from '../../../src/adapters/telegram/index.ts';
 import { systemClock } from '../../../src/agsemo/core/clock.ts';
-import { isApiError } from '../../../src/agsemo/core/errors.ts';
 import type { Clock, Logger } from '../../../src/agsemo/core/ports.ts';
 import { buildAdapters } from './adapters.ts';
 import type { Adapters } from './adapters.ts';
@@ -32,6 +31,11 @@ import { createTelegramIngestService } from './services/telegram-ingest.ts';
 import { createWorkItemService } from './services/work-items.ts';
 import { createOutboxWorker } from './worker/outbox.ts';
 
+export interface AppStatus {
+  /** 'blocked' while polling is configured but a webhook is registered for the bot. 'off' when not polling. */
+  telegramPolling(): TelegramPollerStatus | 'off';
+}
+
 export interface AppDeps {
   config: Config;
   clock: Clock;
@@ -39,6 +43,7 @@ export interface AppDeps {
   db: Db;
   adapters: Adapters;
   services: Services;
+  status: AppStatus;
 }
 
 export interface CreateAppOptions {
@@ -65,11 +70,29 @@ export interface App {
   close(): Promise<void>;
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
+
+/**
+ * A public https address with the process bound to loopback means a reverse proxy sits in front. Without
+ * TRUST_PROXY every client then shares the proxy's address, and one noisy client can use up the rate
+ * limits of everyone, including the glasses and Telegram.
+ */
+function warnAboutProxy(config: Config, logger: Logger): void {
+  const { host, publicApiBase, trustProxy } = config.http;
+  if (!trustProxy && LOOPBACK_HOSTS.has(host) && publicApiBase?.startsWith('https://')) {
+    logger.warn('config.trust_proxy_off_behind_proxy', {
+      effect: 'all clients share one rate limit bucket',
+      fix: 'set TRUST_PROXY=true when exactly one reverse proxy is in front',
+    });
+  }
+}
+
 /** Composition root: builds every dependency once and registers every route module. */
 export function createApp(options: CreateAppOptions): App {
   const { config } = options;
   const clock = options.clock ?? systemClock;
   const logger = options.logger ?? createLogger({ level: config.logLevel, clock });
+  warnAboutProxy(config, logger);
   const db = options.db ?? openDatabase(config.databasePath);
   const ownsDb = options.db === undefined;
   runMigrations(db, clock);
@@ -84,12 +107,13 @@ export function createApp(options: CreateAppOptions): App {
   const sessions = given.sessions ?? createSessionService(base);
   const pairing = given.pairing ?? createPairingService({ ...base, consent, sessions, directory });
   const privacy = given.privacy ?? createPrivacyService({ ...base, sessions });
-  const workItems = given.workItems ?? createWorkItemService({ ...base, notionContext: adapters.notionContext });
+  const workItems = given.workItems ?? createWorkItemService({ ...base, notionContext: adapters.notionContext, directory });
   const proposals =
     given.proposals ??
     createProposalService({
       ...base,
       consent,
+      directory,
       workItems,
       planner: adapters.planner,
       transcriber: adapters.transcriber,
@@ -120,7 +144,12 @@ export function createApp(options: CreateAppOptions): App {
     receipts,
   };
 
-  const deps: AppDeps = { config, clock, logger, db, adapters, services };
+  const loops: Loop[] = [];
+  let poller: TelegramPoller | null = null;
+  let stopSignal: AbortController | null = null;
+  const status: AppStatus = { telegramPolling: () => poller?.status() ?? 'off' };
+
+  const deps: AppDeps = { config, clock, logger, db, adapters, services, status };
 
   const routes = [
     ...healthRoutes(deps),
@@ -141,9 +170,6 @@ export function createApp(options: CreateAppOptions): App {
     trustProxy: config.http.trustProxy,
   });
 
-  const loops: Loop[] = [];
-  let poller: TelegramPoller | null = null;
-
   return {
     deps,
     handler,
@@ -153,15 +179,12 @@ export function createApp(options: CreateAppOptions): App {
       if (!check.ok) throw new Error(`Notion schema check failed: ${check.message}`);
     },
     startBackground() {
-      try {
-        const recovered = services.outbox.recoverAfterRestart();
-        if (recovered > 0) logger.warn('outbox.recovered_sending_steps', { count: recovered });
-      } catch (error) {
-        if (!isApiError(error) || error.code !== 'NOT_IMPLEMENTED') throw error;
-        logger.warn('outbox.recovery_skipped', { reason: 'not implemented' });
-      }
+      const recovered = services.outbox.recoverAfterRestart();
+      if (recovered > 0) logger.warn('outbox.recovered_sending_steps', { count: recovered });
+      const stop = new AbortController();
+      stopSignal = stop;
       loops.push(
-        startLoop({ name: 'outbox', intervalMs: config.workerPollMs, run: () => services.outbox.runOnce(), logger }),
+        startLoop({ name: 'outbox', intervalMs: config.workerPollMs, run: () => services.outbox.runOnce(stop.signal), logger }),
         startLoop({
           name: 'proposal-expiry',
           intervalMs: Math.min(config.retention.intervalMs, 15_000),
@@ -176,24 +199,23 @@ export function createApp(options: CreateAppOptions): App {
         }),
       );
       if (config.telegram.mode === 'polling' && config.telegram.botToken !== null) {
-        try {
-          poller = createTelegramPoller({
-            botToken: config.telegram.botToken,
-            apiBaseUrl: config.telegram.apiBaseUrl,
-            logger,
-            onUpdate: async (update) => {
-              await services.telegramIngest.ingest(update);
-            },
-          });
-          poller.start();
-        } catch (error) {
-          if (!isApiError(error) || error.code !== 'NOT_IMPLEMENTED') throw error;
-          poller = null;
-          logger.warn('telegram.polling_skipped', { reason: 'not implemented' });
-        }
+        poller = createTelegramPoller({
+          botToken: config.telegram.botToken,
+          apiBaseUrl: config.telegram.apiBaseUrl,
+          logger,
+          onUpdate: async (update) => {
+            await services.telegramIngest.ingest(update);
+          },
+          onSkip: (update) => services.telegramIngest.recordSkipped?.(update),
+        });
+        poller.start();
       }
     },
     async stopBackground() {
+      // The worker finishes the step it is on and claims nothing new, so a slow provider cannot keep
+      // the process alive past the service's stop timeout with freshly started steps.
+      stopSignal?.abort();
+      stopSignal = null;
       await poller?.stop();
       poller = null;
       await Promise.all(loops.splice(0).map((loop) => loop.stop()));

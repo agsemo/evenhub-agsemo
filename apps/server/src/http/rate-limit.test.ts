@@ -82,7 +82,14 @@ test('the server applies short request timeouts', () => {
 test('the unauthenticated pairing and webhook routes declare a rate limit', async () => {
   const { pairingRoutes } = await import('../routes/pairing.ts');
   const { webhookRoutes } = await import('../routes/webhooks.ts');
-  const routes = [...pairingRoutes(null as never), ...webhookRoutes(null as never)];
-  assert.equal(routes.length, 3);
-  for (const route of routes) assert.ok(route.rateLimit !== undefined, `${route.method} ${route.path}`);
+  const { createApp } = await import('../app.ts');
+  const { testConfig } = await import('../testing.ts');
+  const app = createApp({ config: testConfig(), clock: createTestClock(), logger: silentLogger });
+  try {
+    const routes = [...pairingRoutes(app.deps), ...webhookRoutes(app.deps)];
+    assert.equal(routes.length, 3);
+    for (const route of routes) assert.ok(route.rateLimit !== undefined, `${route.method} ${route.path}`);
+  } finally {
+    await app.close();
+  }
 });

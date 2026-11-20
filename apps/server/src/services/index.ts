@@ -51,7 +51,7 @@ export interface BaseDeps {
 }
 
 // ---------------------------------------------------------------------------
-// Consent (Track A)
+// Consent
 // ---------------------------------------------------------------------------
 
 export interface ConsentNotice {
@@ -64,7 +64,7 @@ export interface ConsentService {
   notice(): ConsentNotice;
   /**
    * Idempotent. Re-granting after a revoke clears revoked_at. `/start` never grants by itself: the bot
-   * shows `notice().text` with an "I agree" inline button, and Track B calls grant() when the
+   * shows `notice().text` with an "I agree" inline button, and the Telegram ingest service calls grant() when the
    * callback_query of that button arrives from the same private chat.
    */
   grant(telegramUserId: string): void;
@@ -75,7 +75,7 @@ export interface ConsentService {
 }
 
 // ---------------------------------------------------------------------------
-// Sessions (Track A)
+// Sessions
 // ---------------------------------------------------------------------------
 
 export interface IssuedSession {
@@ -94,7 +94,7 @@ export interface SessionService {
 }
 
 // ---------------------------------------------------------------------------
-// Principal directory (Track A)
+// Principal directory
 // ---------------------------------------------------------------------------
 
 export interface PrincipalRecord {
@@ -106,8 +106,8 @@ export interface PrincipalRecord {
 }
 
 /**
- * Who is who. Track A implements it on `principals` and `source_bindings` and is the only writer of
- * those tables. Track B and Track C1 read through it and never run SQL on them.
+ * Who is who. The directory service implements it on `principals` and `source_bindings` and is the only writer of
+ * those tables. The Telegram ingest and work item services read through it and never run SQL on them.
  *
  * Demo binding: PairingService.confirmFromBot creates the principal on the first /pair and, when
  * TELEGRAM_ALLOWED_CHAT_ID is configured, calls bindSource for that chat and TELEGRAM_ALLOWED_THREAD_ID
@@ -131,7 +131,7 @@ export interface PrincipalDirectory {
 }
 
 // ---------------------------------------------------------------------------
-// Pairing (Track A)
+// Pairing
 // ---------------------------------------------------------------------------
 
 export interface PairingSessionCreated {
@@ -144,7 +144,12 @@ export interface PairingSessionCreated {
 }
 
 export type PairConfirmResult =
-  | { ok: true; principalId: string }
+  /**
+   * `chatBound` is false when the allowed chat is configured but this pairing did not become its owner,
+   * because another principal already holds the binding or TELEGRAM_OWNER_USER_IDS does not list this user.
+   * The bot should say so, since this user will not receive handoffs.
+   */
+  | { ok: true; principalId: string; chatBound?: boolean }
   | { ok: false; reason: 'NO_CONSENT' | 'CODE_INVALID' | 'CODE_EXPIRED' | 'RATE_LIMITED' };
 
 export interface PairingService {
@@ -164,7 +169,7 @@ export interface PairingService {
 }
 
 // ---------------------------------------------------------------------------
-// Privacy and retention (Track A)
+// Privacy and retention
 // ---------------------------------------------------------------------------
 
 export interface ForgetResult {
@@ -191,7 +196,7 @@ export interface PrivacyService {
 }
 
 // ---------------------------------------------------------------------------
-// Work items (Track C1)
+// Work items
 // ---------------------------------------------------------------------------
 
 export interface CreateWorkItemInput {
@@ -212,9 +217,21 @@ export interface WorkItemService {
   createFromSource(input: CreateWorkItemInput): WorkItem;
   /**
    * A source was edited or revoked. Bumps or revokes the item and moves open proposals of it to
-   * INVALIDATED. Returns the number of proposals invalidated.
+   * INVALIDATED (a terminal state: confirming the old revision answers PROPOSAL_INVALIDATED, and the
+   * next draft is a new proposal at revision 1 that cites the new source revision). Returns the number
+   * of proposals invalidated.
+   * For an edit, pass the edited `text` (command stripped) and optionally `authorLabel`: the item's
+   * summary and evidence are replaced in the same transaction as the revision bump. An edit without
+   * `text` leaves the item showing superseded content, so the item is withheld from the inbox, item
+   * detail and drafting until a later edit supplies the text.
    */
-  invalidateSource(input: { source: 'telegram'; externalId: string; revision: number | null }): number;
+  invalidateSource(input: {
+    source: 'telegram';
+    externalId: string;
+    revision: number | null;
+    text?: string;
+    authorLabel?: string;
+  }): number;
   /** GET /v1/inbox. Only items of this owner. */
   listInbox(ownerId: string): InboxResponse;
   /** GET /v1/items/:id. Loads bounded Notion context. Foreign or unknown id: ApiError NOT_FOUND. */
@@ -222,7 +239,7 @@ export interface WorkItemService {
 }
 
 // ---------------------------------------------------------------------------
-// Proposals (Track C1)
+// Proposals
 // ---------------------------------------------------------------------------
 
 export interface ProposalService {
@@ -250,7 +267,7 @@ export interface ProposalService {
 }
 
 // ---------------------------------------------------------------------------
-// Telegram ingest (Track B)
+// Telegram ingest
 // ---------------------------------------------------------------------------
 
 export interface IngestResult {
@@ -271,10 +288,15 @@ export interface TelegramIngestService {
    * No AI call. Text is stored only for accepted updates.
    */
   ingest(update: TelegramUpdate): Promise<IngestResult>;
+  /**
+   * Leaves a content-free REJECTED row (update id and type only) for an update that polling gave up on,
+   * so the loss is visible and a redelivery is a duplicate.
+   */
+  recordSkipped?(update: TelegramUpdate): void;
 }
 
 // ---------------------------------------------------------------------------
-// Outbox worker and receipts (Track C2)
+// Outbox worker and receipts
 // ---------------------------------------------------------------------------
 
 export interface WorkerTick {
@@ -287,9 +309,10 @@ export interface OutboxWorker {
    * Takes the next executable step of a CONFIRMED or EXECUTING proposal, marks it SENDING
    * (attempt_count 1) before any network call, executes it through the adapter, writes the receipt
    * and updates the proposal state. A Telegram step does not start while the Notion step is not
-   * SUCCEEDED. Never retries a step.
+   * SUCCEEDED. Never retries a step. Once the signal is aborted the step in flight finishes and no
+   * further step is claimed, so a shutdown leaves the rest PENDING for the next start.
    */
-  runOnce(): Promise<WorkerTick>;
+  runOnce(signal?: AbortSignal): Promise<WorkerTick>;
   /** After a restart: steps left in SENDING become UNKNOWN. They are not treated as unsent. */
   recoverAfterRestart(): number;
 }
@@ -316,10 +339,14 @@ export interface PrivacyDeps extends BaseDeps {
 }
 export interface WorkItemDeps extends BaseDeps {
   notionContext: NotionContextReader;
+  /** Owner workspace and time zone for items and inbox entries. */
+  directory: PrincipalDirectory;
 }
 export interface ProposalDeps extends BaseDeps {
   /** Source of `consent.notice().policyVersion`, the policyVersion of every proposal. */
   consent: ConsentService;
+  /** Owner display name, time zone and Telegram identity for attribution, due dates and consent checks. */
+  directory: PrincipalDirectory;
   workItems: WorkItemService;
   planner: Planner;
   transcriber: Transcriber;

@@ -12,7 +12,11 @@
     "test": "node --test \"src/**/*.test.ts\" \"apps/server/**/*.test.ts\" \"scripts/**/*.test.ts\" \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "start": "node --env-file-if-exists=.env apps/server/src/main.ts",
-    "dev": "node --env-file-if-exists=.env --watch apps/server/src/main.ts"
+    "dev": "node --env-file-if-exists=.env --watch apps/server/src/main.ts",
+    "check:providers": "node --env-file-if-exists=.env scripts/check-providers.ts",
+    "demo:local": "node scripts/demo-local.ts",
+    "setup:notion": "node --env-file-if-exists=.env scripts/setup-notion.ts",
+    "smoke:notion": "node --env-file-if-exists=.env scripts/smoke-notion.ts"
   },
   "dependencies": {
     "ajv": "8.20.0"

@@ -1,4 +1,3 @@
-import { notImplemented } from '../../../../src/agsemo/core/errors.ts';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { AuthContext } from './auth.ts';
 import type { RateLimit } from './rate-limit.ts';
@@ -97,12 +96,5 @@ export function createRouter(routes: readonly Route[]): Router {
       }
       return allowed.size > 0 ? { kind: 'method_not_allowed', allowed: [...allowed] } : { kind: 'not_found' };
     },
-  };
-}
-
-/** Handler for a route whose module has not been written yet. Answers 501 NOT_IMPLEMENTED. */
-export function unimplemented(label: string): Route['handler'] {
-  return () => {
-    throw notImplemented(label);
   };
 }

@@ -10,8 +10,10 @@ export function healthRoutes(deps: AppDeps): Route[] {
       path: '/healthz',
       auth: 'none',
       handler: () => {
-        const body: HealthResponse = { status: 'ok', time: deps.clock.now().toISOString() };
-        return { body };
+        // Polling that cannot start because a webhook is registered ingests nothing, so it is not healthy.
+        const degraded = deps.status.telegramPolling() === 'blocked';
+        const body: HealthResponse = { status: degraded ? 'degraded' : 'ok', time: deps.clock.now().toISOString() };
+        return { status: degraded ? 503 : 200, body };
       },
     },
   ];

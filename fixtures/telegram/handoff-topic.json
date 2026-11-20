@@ -1,0 +1,28 @@
+{
+  "update_id": 900002,
+  "message": {
+    "message_id": 77,
+    "message_thread_id": 7,
+    "is_topic_message": true,
+    "from": {
+      "id": 5000000001,
+      "is_bot": false,
+      "first_name": "Alex",
+      "username": "alex_example"
+    },
+    "chat": {
+      "id": -1001234567890,
+      "type": "supergroup",
+      "title": "Project group"
+    },
+    "date": 1795600000,
+    "text": "/handoff@agsemo_test_bot Book the review room",
+    "entities": [
+      {
+        "type": "bot_command",
+        "offset": 0,
+        "length": 24
+      }
+    ]
+  }
+}

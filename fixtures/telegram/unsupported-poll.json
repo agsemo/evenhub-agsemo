@@ -1,0 +1,13 @@
+{
+  "update_id": 900040,
+  "poll": {
+    "id": "p1",
+    "question": "Lunch?",
+    "options": [
+      {
+        "text": "Yes",
+        "voter_count": 0
+      }
+    ]
+  }
+}

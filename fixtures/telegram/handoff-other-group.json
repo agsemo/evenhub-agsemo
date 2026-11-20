@@ -1,0 +1,26 @@
+{
+  "update_id": 900003,
+  "message": {
+    "message_id": 5,
+    "from": {
+      "id": 5000000001,
+      "is_bot": false,
+      "first_name": "Alex",
+      "username": "alex_example"
+    },
+    "chat": {
+      "id": -1009876543210,
+      "type": "supergroup",
+      "title": "Other group"
+    },
+    "date": 1795600000,
+    "text": "/handoff@agsemo_test_bot Something from a group that is not allowed",
+    "entities": [
+      {
+        "type": "bot_command",
+        "offset": 0,
+        "length": 24
+      }
+    ]
+  }
+}

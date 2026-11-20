@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { ConfigError, loadConfig } from './config.ts';
 import { createApp } from './app.ts';
 import { applyServerTimeouts } from './http/server.ts';
+import { InstanceLockError, acquireInstanceLock } from './instance-lock.ts';
+import type { InstanceLock } from './instance-lock.ts';
 
 async function main(): Promise<void> {
   let config;
@@ -13,6 +15,18 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     throw error;
+  }
+
+  let lock: InstanceLock | null = null;
+  try {
+    lock = await acquireInstanceLock(config.databasePath);
+  } catch (error) {
+    if (error instanceof InstanceLockError) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    // A path the platform cannot use for a lock socket (for example one that is too long) only disables the guard.
+    console.error(`instance lock unavailable, continuing without it: ${(error as NodeJS.ErrnoException).code ?? 'error'}`);
   }
 
   const app = createApp({ config });
@@ -41,6 +55,8 @@ async function main(): Promise<void> {
     server.close();
     server.closeIdleConnections();
     app.close().then(
+      () => lock?.release(),
+    ).then(
       () => process.exit(0),
       (error: unknown) => {
         logger.error('server.stop_failed', { error });

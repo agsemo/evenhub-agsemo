@@ -1,0 +1,48 @@
+# Reverse proxy for the agsemo API host. Caddy obtains and renews the TLS certificate on its own.
+#
+# Values come from the environment of the caddy service (see deploy/README.md, step 5):
+#   API_HOST  the DNS name of the API origin, no scheme, no path. There is no default on purpose: when it is empty the
+#             site line below becomes a bare block and `caddy validate` fails with a confusing error.
+#   PORT      the port the Node process listens on, the same value as PORT in /etc/agsemo/agsemo.env.
+#
+# The upstream is fixed to 127.0.0.1, so the Node process is never reachable from the network directly.
+# CORS and authorization stay in the application. This file adds no CORS headers.
+
+{$API_HOST} {
+	encode zstd gzip
+
+	# Largest accepted request body. The application enforces its own limits per route: BODY_LIMIT_BYTES (at most
+	# 10 MB) and AUDIO_BODY_LIMIT_BYTES (at most 20 MB). This value must stay at or above the larger of the two, or Caddy
+	# rejects the request with 413 before the application sees it. 21MB covers every value the application accepts.
+	request_body {
+		max_size 21MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	# Access log to the journal. Request headers are dropped from every log line: the Telegram webhook secret travels in
+	# the X-Telegram-Bot-Api-Secret-Token header, and Caddy redacts only Authorization, Cookie, Set-Cookie and
+	# Proxy-Authorization on its own. Tokens are never put in URLs, so paths are safe to log.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+			}
+		}
+	}
+
+	reverse_proxy 127.0.0.1:{$PORT:8787} {
+		# Caddy replaces any client-supplied X-Forwarded-* values and appends the real client address, which is what
+		# TRUST_PROXY=true in the application expects.
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 30s
+		}
+	}
+}

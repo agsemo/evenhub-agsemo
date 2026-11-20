@@ -54,7 +54,8 @@ export interface ApiErrorBody {
 // ---------------------------------------------------------------------------
 
 export interface HealthResponse {
-  status: 'ok';
+  /** 'degraded' is sent with HTTP 503: the server runs but cannot ingest Telegram updates. */
+  status: 'ok' | 'degraded';
   time: IsoTimestamp;
 }
 
@@ -101,17 +102,23 @@ export interface TelegramChat {
   id: number;
   type: 'private' | 'group' | 'supergroup' | 'channel';
   title?: string;
+  /** Public username of a public group, used for source links. */
+  username?: string;
 }
 
 export interface TelegramMessage {
   message_id: number;
   message_thread_id?: number;
+  /** True only for a message sent to a forum topic. Reply threads of ordinary groups also carry a thread id. */
+  is_topic_message?: boolean;
   from?: TelegramUser;
   chat: TelegramChat;
   date: number;
   text?: string;
   entities?: { type: string; offset: number; length: number }[];
   reply_to_message?: { message_id: number; from?: TelegramUser };
+  /** True when the message was forwarded from elsewhere, so its text was not written by `from`. */
+  is_forwarded?: true;
 }
 
 export interface TelegramUpdate {
@@ -206,6 +213,11 @@ export interface ProposalDto {
   expiresAt: IsoTimestamp;
   /** Exact steps to preview. Nothing hidden may be executed. */
   steps: ProposalStep[];
+  /**
+   * The due line of the preview, built by the server: the exact date, time and zone, or a plain
+   * statement that no due date is set. Absent when the proposal has no Notion task.
+   */
+  dueLabel?: string;
   targets: TargetDto[];
   receiptId: string | null;
   /** Changes whenever state or revision changes. Also sent as ETag. */

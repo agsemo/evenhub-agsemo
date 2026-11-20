@@ -1,6 +1,5 @@
 import { createNotionAdapter } from '../../../src/adapters/notion/index.ts';
 import { createTelegramReplier } from '../../../src/adapters/telegram/index.ts';
-import { isApiError } from '../../../src/agsemo/core/errors.ts';
 import type {
   AdapterResult,
   Logger,
@@ -41,47 +40,33 @@ export function disabledAdapters(): Adapters {
   };
 }
 
-/** Builds a real adapter, or returns null with a warning while its module is still a stub. */
-function tryBuild<T>(name: string, logger: Logger | undefined, build: () => T): T | null {
-  try {
-    return build();
-  } catch (error) {
-    if (!isApiError(error) || error.code !== 'NOT_IMPLEMENTED') throw error;
-    logger?.warn('adapter.unavailable', { adapter: name, reason: 'not implemented' });
-    return null;
-  }
-}
-
-/**
- * Real adapters where configuration exists, disabled ones elsewhere. Base URLs come from config.
- * An adapter whose module is not implemented yet stays disabled instead of failing startup.
- */
+/** Real adapters where configuration exists, disabled ones elsewhere. Base URLs come from config. */
 export function buildAdapters(config: Config, overrides: Partial<Adapters> = {}, logger?: Logger): Adapters {
   const adapters = disabledAdapters();
   if (config.telegram.botToken !== null && overrides.telegram === undefined) {
     const botToken = config.telegram.botToken;
-    const telegram = tryBuild('telegram', logger, () =>
-      createTelegramReplier({ botToken, apiBaseUrl: config.telegram.apiBaseUrl }),
-    );
-    if (telegram !== null) adapters.telegram = telegram;
+    adapters.telegram = createTelegramReplier({
+      botToken,
+      apiBaseUrl: config.telegram.apiBaseUrl,
+      allowedChatId: config.telegram.allowedChatId,
+      allowedThreadId: config.telegram.allowedThreadId,
+      logger,
+    });
   }
   const notionOverridden = overrides.notion !== undefined || overrides.notionContext !== undefined;
   if (config.notion.token !== null && config.notion.dataSourceId !== null && !notionOverridden) {
     const token = config.notion.token;
     const dataSourceId = config.notion.dataSourceId;
-    const notion = tryBuild('notion', logger, () =>
-      createNotionAdapter({
-        token,
-        apiBaseUrl: config.notion.apiBaseUrl,
-        apiVersion: config.notion.apiVersion,
-        dataSourceId,
-      }),
-    );
-    if (notion !== null) {
-      adapters.notion = notion;
-      adapters.notionContext = notion;
-      adapters.notionSchema = notion;
-    }
+    const notion = createNotionAdapter({
+      token,
+      apiBaseUrl: config.notion.apiBaseUrl,
+      apiVersion: config.notion.apiVersion,
+      dataSourceId,
+      timeZone: config.defaultTimezone,
+    });
+    adapters.notion = notion;
+    adapters.notionContext = notion;
+    adapters.notionSchema = notion;
   }
   return { ...adapters, ...overrides };
 }
