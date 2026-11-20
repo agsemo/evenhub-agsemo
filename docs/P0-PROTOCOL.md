@@ -1,6 +1,6 @@
-# P0 protocol: checks P0-01 to P0-12 on commit <COMMIT>
+# P0 protocol: checks P0-01 to P0-12 on commit 25853a6
 
-The checks below were run on the working tree that becomes `<COMMIT>`; the owner fills in `<COMMIT>` and `<CI_RUN>` after committing.
+The checks below were run on the working tree of commit `25853a6`. The commit after it only fills in these two references.
 
 One entry per check, all on the same commit, with stable IDs. Allowed statuses are only `PASS`, `FAIL`, `NOT_RUN` and
 `BLOCKED`. A check that needs a secret, a live account, a host or the simulator is not marked `PASS` because the
@@ -10,9 +10,9 @@ ordinary offline CI run is green.
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>`, the working tree that was tested (no change to code or scripts after the runs below) |
+| Commit | `25853a6`, the working tree that was tested (no change to code or scripts after the runs below) |
 | Date of the runs | 21.11.2026 (UTC+02:00), 01:10 to 01:40 |
-| CI run on this commit | `<CI_RUN>` |
+| CI run on this commit | `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196` |
 | OS and machine | macOS 26.1 (25B78), arm64 |
 | Runtime | Node 24.15.0, npm 11.12.1 |
 | Root package | TypeScript 7.0.2, ajv 8.20.0, `@anthropic-ai/sdk` 1.12.0, built-in `node:sqlite` |
@@ -57,7 +57,7 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite |
 | Date | 21.11.2026 |
 | Scenario | Two principals exist. A device token of one tries to read items, proposals and receipts of the other, directly and over HTTP. |
@@ -65,13 +65,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected in all three tests. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/services/sessions.test.ts`: "P0-01 #9 AC3 a device token reaches only its own principal, and nothing of another principal is reachable through it". `apps/server/src/services/proposals.test.ts`: "P0-01 principals see only their own items, proposals and receipts". `apps/server/src/routes/work-flow.test.ts`: "P0-01 over HTTP another principal gets 404 for items, proposals and receipts". Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/services/sessions.test.ts`: "P0-01 #9 AC3 a device token reaches only its own principal, and nothing of another principal is reachable through it". `apps/server/src/services/proposals.test.ts`: "P0-01 principals see only their own items, proposals and receipts". `apps/server/src/routes/work-flow.test.ts`: "P0-01 over HTTP another principal gets 404 for items, proposals and receipts". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-02 Consent and foreign group
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite, fake Telegram and fake providers |
 | Date | 21.11.2026 |
 | Scenario | A handoff arrives from a group that is not allowed, from an author who never consented, from a user whose consent was revoked, and as a forwarded message. Pairing and audio turns are tried without consent. |
@@ -79,13 +79,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected. 11 tests carry the ID and passed. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/services/telegram-ingest.test.ts` ("P0-02 a handoff from a group that is not allowed stores no text and creates nothing", "P0-02 a handoff from an author without consent stores no text and creates nothing", "P0-02 consent revoked after pairing stops handoffs", "P0-02 a forwarded handoff is not the forwarder handoff: nothing is stored and nothing is created"), `apps/server/src/routes/webhooks.test.ts` ("P0-02 a handoff from a group that is not allowed or an author without consent stores no text and calls no AI", "P0-02 an author who never consented is not stored even in the allowed group"), `apps/server/src/services/consent.test.ts`, `apps/server/src/services/directory.test.ts`, `apps/server/src/services/pairing.test.ts`, `apps/server/src/services/ai-draft.test.ts` ("P0-02 #25 without consent an AI draft reaches no provider"), `apps/server/src/services/audio-turns.test.ts` ("P0-02 without consent there is no transcription and no planner call"). Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/services/telegram-ingest.test.ts` ("P0-02 a handoff from a group that is not allowed stores no text and creates nothing", "P0-02 a handoff from an author without consent stores no text and creates nothing", "P0-02 consent revoked after pairing stops handoffs", "P0-02 a forwarded handoff is not the forwarder handoff: nothing is stored and nothing is created"), `apps/server/src/routes/webhooks.test.ts` ("P0-02 a handoff from a group that is not allowed or an author without consent stores no text and calls no AI", "P0-02 an author who never consented is not stored even in the allowed group"), `apps/server/src/services/consent.test.ts`, `apps/server/src/services/directory.test.ts`, `apps/server/src/services/pairing.test.ts`, `apps/server/src/services/ai-draft.test.ts` ("P0-02 #25 without consent an AI draft reaches no provider"), `apps/server/src/services/audio-turns.test.ts` ("P0-02 without consent there is no transcription and no planner call"). Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-03 Telegram update dedupe
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite |
 | Date | 21.11.2026 |
 | Scenario | The same Telegram `update_id` is delivered twice, in the service and over the HTTP webhook. |
@@ -93,26 +93,26 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | One work item in both tests. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/services/telegram-ingest.test.ts`: "P0-03 a repeated update_id yields one WorkItem". `apps/server/src/routes/webhooks.test.ts`: "P0-03 a repeated update_id yields one WorkItem over HTTP". Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/services/telegram-ingest.test.ts`: "P0-03 a repeated update_id yields one WorkItem". `apps/server/src/routes/webhooks.test.ts`: "P0-03 a repeated update_id yields one WorkItem over HTTP". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-04 Main read and write (live)
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | none: this check needs a real test Telegram bot and group, a real Notion test workspace, a deployed host and the glasses or simulator |
 | Date | not run |
 | Scenario | After a confirm on the glasses, one real Notion test page is created and one real Telegram reply is sent. A separate run ID, the provider IDs and the result are kept. |
 | Expected | A real test page exists in Notion, a real reply exists in the test group, no write started before the confirm, and the receipt shows two separate results. |
 | Observed | Not run. No live service has been called. |
 | Status | **NOT_RUN** |
-| Evidence | None for the live check. Only a rehearsal on fakes exists, and its test name says so: `tests/e2e/p0-04-local.test.ts`, "P0-04 (local rehearsal, not the live check) consent, pairing, handoff, preview, confirm and two writes". It does not count as P0-04, and neither does the CI run `<CI_RUN>`, which has no live service. The live procedure is part 6 of [deploy/live-run.md](../deploy/live-run.md); `npm run report:p0-04` prints the protocol entry from the server database. |
+| Evidence | None for the live check. Only a rehearsal on fakes exists, and its test name says so: `tests/e2e/p0-04-local.test.ts`, "P0-04 (local rehearsal, not the live check) consent, pairing, handoff, preview, confirm and two writes". It does not count as P0-04, and neither does the CI run `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`, which has no live service. The live procedure is part 6 of [deploy/live-run.md](../deploy/live-run.md); `npm run report:p0-04` prints the protocol entry from the server database. |
 
 ## P0-05 No confirm, no write
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, Even Hub simulator 0.9.5, local SQLite and fakes |
 | Date | 21.11.2026 |
 | Scenario | A proposal is drafted, shown and left alone. Drafting is also done from the glasses in the simulator. A confirm is then sent. |
@@ -120,13 +120,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected. In the simulator run on this commit, after drafting there were 0 confirm requests, 0 Notion pages and 0 Telegram replies, and a long press on a non-final preview page and clicks did not confirm. |
 | Status | **PASS** |
 | Scope | local fakes and simulator |
-| Evidence | `apps/server/src/services/proposals.test.ts`: "P0-05 nothing reaches an adapter before a confirm, and a confirm only queues". `apps/server/src/routes/work-flow.test.ts`: "P0-05 the worker sends nothing before a confirm and the confirmed payloads are exactly what was previewed". Simulator checks in `apps/g2/scripts/smoke-ui.ts` that passed in run R5: "P0-05 drafting writes nothing", "P0-11 long press on a non-final preview page does not confirm", "P0-11 a click never confirms". Runs R1, R5, `<CI_RUN>`. |
+| Evidence | `apps/server/src/services/proposals.test.ts`: "P0-05 nothing reaches an adapter before a confirm, and a confirm only queues". `apps/server/src/routes/work-flow.test.ts`: "P0-05 the worker sends nothing before a confirm and the confirmed payloads are exactly what was previewed". Simulator checks in `apps/g2/scripts/smoke-ui.ts` that passed in run R5: "P0-05 drafting writes nothing", "P0-11 long press on a non-final preview page does not confirm", "P0-11 a click never confirms". Runs R1, R5, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-06 Double confirm
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite and fakes |
 | Date | 21.11.2026 |
 | Scenario | Two confirms of the same proposal arrive almost at once. |
@@ -134,13 +134,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | One Notion create and one Telegram reply; the same response for both calls. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/services/proposals.test.ts`: "P0-06 two near-simultaneous confirms enqueue each step once and return the same response". `tests/e2e/p0-04-local.test.ts`: "P0-06 a double confirm executes once and both calls see the same receipt". Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/services/proposals.test.ts`: "P0-06 two near-simultaneous confirms enqueue each step once and return the same response". `tests/e2e/p0-04-local.test.ts`: "P0-06 a double confirm executes once and both calls see the same receipt". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-07 Edited proposal
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite and fakes |
 | Date | 21.11.2026 |
 | Scenario | After a preview, the text, the target, the due date or the source message changes, and the old revision, hash and nonce are confirmed. |
@@ -148,13 +148,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected; nothing is queued by a stale confirm. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `src/agsemo/core/proposal.test.ts`: "P0-07 an old revision, hash or nonce is rejected as stale". `apps/server/src/services/proposals.test.ts`: "P0-07 a changed payload gets a new revision and the old revision, hash and nonce are rejected", "P0-07 a different target is a new revision", "P0-07 an edited source invalidates the open proposal and the next draft is built from the new text and revision", "P0-07 a changed due date is a new revision of the same proposal". `apps/server/src/routes/work-flow.test.ts`: "P0-07 and P0-08 over HTTP: a stale revision is 409, an expired proposal is 410, nothing is queued". Run R1, `<CI_RUN>`. |
+| Evidence | `src/agsemo/core/proposal.test.ts`: "P0-07 an old revision, hash or nonce is rejected as stale". `apps/server/src/services/proposals.test.ts`: "P0-07 a changed payload gets a new revision and the old revision, hash and nonce are rejected", "P0-07 a different target is a new revision", "P0-07 an edited source invalidates the open proposal and the next draft is built from the new text and revision", "P0-07 a changed due date is a new revision of the same proposal". `apps/server/src/routes/work-flow.test.ts`: "P0-07 and P0-08 over HTTP: a stale revision is 409, an expired proposal is 410, nothing is queued". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-08 TTL
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite, controlled test clock |
 | Date | 21.11.2026 |
 | Scenario | A confirm arrives 121 seconds after the proposal was created. |
@@ -162,13 +162,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected. A confirm just inside the lifetime still works. |
 | Status | **PASS** |
 | Scope | local fakes. The expiry screen on the glasses is checked in the simulator run (see P0-11). |
-| Evidence | `src/agsemo/core/proposal.test.ts`: "P0-08 a confirm at or after the expiry is rejected and the proposal moves to EXPIRED". `apps/server/src/services/proposals.test.ts`: "P0-08 a confirm after 121 seconds is rejected with PROPOSAL_EXPIRED and enqueues nothing". `apps/server/src/routes/work-flow.test.ts`: "P0-07 and P0-08 over HTTP: ...". Run R1, `<CI_RUN>`. |
+| Evidence | `src/agsemo/core/proposal.test.ts`: "P0-08 a confirm at or after the expiry is rejected and the proposal moves to EXPIRED". `apps/server/src/services/proposals.test.ts`: "P0-08 a confirm after 121 seconds is rejected with PROPOSAL_EXPIRED and enqueues nothing". `apps/server/src/routes/work-flow.test.ts`: "P0-07 and P0-08 over HTTP: ...". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-09 PARTIAL
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite and fakes with a controlled failure |
 | Date | 21.11.2026 |
 | Scenario | The Notion create succeeds and the Telegram reply is rejected. |
@@ -176,13 +176,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | `PARTIAL`, one Notion page, Telegram `FAILED`. After the partial result the item stays open for a reply-only follow-up and no second task is created. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/worker/outbox.test.ts`: "P0-09 Notion success then Telegram rejection is PARTIAL and Notion is never created again". `tests/e2e/p0-04-local.test.ts`: "P0-09 Notion succeeds and Telegram rejects: PARTIAL, one Notion create, separate receipts". `tests/e2e/hardening.test.ts`: "P0-09 after a partial result the item stays open for a reply-only follow-up, and no second task is created". Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/worker/outbox.test.ts`: "P0-09 Notion success then Telegram rejection is PARTIAL and Notion is never created again". `tests/e2e/p0-04-local.test.ts`: "P0-09 Notion succeeds and Telegram rejects: PARTIAL, one Notion create, separate receipts". `tests/e2e/hardening.test.ts`: "P0-09 after a partial result the item stays open for a reply-only follow-up, and no second task is created". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-10 UNKNOWN
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, TypeScript 7.0.2, local SQLite and fakes that time out or hang |
 | Date | 21.11.2026 |
 | Scenario | A call times out after it may have been sent (Notion or Telegram), an adapter throws or hangs, or the server restarts with a step left in `SENDING`. |
@@ -190,13 +190,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | As expected in all cases, including the restart recovery. |
 | Status | **PASS** |
 | Scope | local fakes |
-| Evidence | `apps/server/src/worker/outbox.test.ts`: "P0-10 a Notion timeout after a possible send is UNKNOWN, Telegram never starts, nothing is retried", "P0-10 a Telegram timeout after Notion success is UNKNOWN and Telegram is not retried", "P0-10 a thrown adapter error and a hung adapter both end as UNKNOWN". `apps/server/src/app.test.ts`: "P0-10 starting the background work turns a step left in SENDING into UNKNOWN, skips Telegram and sends nothing". `tests/e2e/p0-04-local.test.ts`: "P0-10 a Telegram call that never answers ends UNKNOWN and is not retried". Run R1, `<CI_RUN>`. |
+| Evidence | `apps/server/src/worker/outbox.test.ts`: "P0-10 a Notion timeout after a possible send is UNKNOWN, Telegram never starts, nothing is retried", "P0-10 a Telegram timeout after Notion success is UNKNOWN and Telegram is not retried", "P0-10 a thrown adapter error and a hung adapter both end as UNKNOWN". `apps/server/src/app.test.ts`: "P0-10 starting the background work turns a step left in SENDING into UNKNOWN, skips Telegram and sends nothing". `tests/e2e/p0-04-local.test.ts`: "P0-10 a Telegram call that never answers ends UNKNOWN and is not retried". Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## P0-11 Rendering and input (simulator)
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, `@evenrealities/evenhub-simulator` 0.9.5, `@evenrealities/even_hub_sdk` 0.0.16, Vite 5.4.21, TypeScript 5.9.3, local server with fake Telegram, Notion and Claude (Messages API) servers |
 | Date | 21.11.2026 |
 | Scenario | Drive the glasses through the simulator automation API: a click without `eventType`, scroll and paging, a double click on a root screen and on a deeper screen, long press on a non-final and on the final preview page. The preview must show target, exact reply, task title and due line without cutting anything. The due date question and the AI draft are driven the same way. |
@@ -205,13 +205,13 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Notes | The due date question and the AI draft are on a fake backend: the server is the real application, the planner is the real one talking to a local fake of the Claude Messages API, and the answer of the fake is one scripted valid draft. The simulator keeps no stored values between sessions, so each new session pairs again; restoring a stored token is covered by unit tests only. A 3 s Telegram timeout and a server clock moved forward by 121 s shorten the `UNKNOWN` and expiry checks; the outcome mapping is the same as in production. In sessions 1 to 5 the proxy hides the `aiDraft` flag in the item answer so the template checks run unchanged (a display fixture); in session 6 it does not. That a server without a planner omits the flag is covered by the server test "without a planner the item says so and an AI draft points to the templates" in `tests/e2e/ai-draft.test.ts`. The microphone is never opened. |
 | Status | **PASS** |
 | Scope | simulator, local server and fakes. No physical glasses and no live provider. |
-| Evidence | `apps/g2/src/input.test.ts`: "P0-11 a click without eventType in a sysEvent is a click on the current view". `apps/g2/src/machine.test.ts`: "P0-11 root double click asks the system exit dialog, deeper screens go back", "P0-11 a click without eventType on the first row opens that item", "P0-11 a click never confirms and a long press confirms only on the last page", "P0-11 an event from a previous screen cannot confirm a new card". `apps/g2/src/view.test.ts`: "P0-11 the preview carries the target, the exact reply with attribution, the task title and the due line", "P0-11 nothing required is hidden: long text is split into pages by byte size and every page fits", "P0-11 the recording indicator reads REC 0:04 on the card while held". `apps/g2/src/runtime.test.ts`: "P0-11 the whole loop by gestures: ...", "P0-11 a long press on the first preview page does not confirm", "P0-11 a long press that follows a click within 400 ms is the tail of that click and confirms nothing", "P0-11 PARTIAL and UNKNOWN receipts show a status for each write", "P0-11 root double click shows the system exit dialog and deeper screens go back". Simulator: `apps/g2/scripts/smoke.ts` and `apps/g2/scripts/smoke-ui.ts`; the screens of the final build, copied by the passing run, are in [apps/g2/docs/screens](../apps/g2/docs/screens) (the due date question is `ui-25-due-question.png`, the AI draft is `ui-26` to `ui-29`). Runs R3, R4, R5, `<CI_RUN>` (CI does not run the simulator). |
+| Evidence | `apps/g2/src/input.test.ts`: "P0-11 a click without eventType in a sysEvent is a click on the current view". `apps/g2/src/machine.test.ts`: "P0-11 root double click asks the system exit dialog, deeper screens go back", "P0-11 a click without eventType on the first row opens that item", "P0-11 a click never confirms and a long press confirms only on the last page", "P0-11 an event from a previous screen cannot confirm a new card". `apps/g2/src/view.test.ts`: "P0-11 the preview carries the target, the exact reply with attribution, the task title and the due line", "P0-11 nothing required is hidden: long text is split into pages by byte size and every page fits", "P0-11 the recording indicator reads REC 0:04 on the card while held". `apps/g2/src/runtime.test.ts`: "P0-11 the whole loop by gestures: ...", "P0-11 a long press on the first preview page does not confirm", "P0-11 a long press that follows a click within 400 ms is the tail of that click and confirms nothing", "P0-11 PARTIAL and UNKNOWN receipts show a status for each write", "P0-11 root double click shows the system exit dialog and deeper screens go back". Simulator: `apps/g2/scripts/smoke.ts` and `apps/g2/scripts/smoke-ui.ts`; the screens of the final build, copied by the passing run, are in [apps/g2/docs/screens](../apps/g2/docs/screens) (the due date question is `ui-25-due-question.png`, the AI draft is `ui-26` to `ui-29`). Runs R3, R4, R5, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196` (CI does not run the simulator). |
 
 ## P0-12 Secret scan
 
 | Field | Value |
 |---|---|
-| Commit | `<COMMIT>` |
+| Commit | `25853a6` |
 | Environment | macOS 26.1 arm64, Node 24.15.0, git history of this repository |
 | Date | 21.11.2026 |
 | Scenario | Scan the published tree, the whole git history, the G2 bundle and manifest and the packaged `.ehpk` for key shapes, environment files, agent files, file names of non-public documents and attribution lines. Check that logs of the audio path never carry audio or transcripts. |
@@ -219,7 +219,7 @@ Raw output of R1 to R5 was kept outside the repository. The simulator was never 
 | Observed | The hygiene test over the tree passes. `scan:history`: 8 commits, 434 file versions, clean (run before the commit that records this tree). `scan:bundle`: 3 files clean after `npm run build`, and 4 files clean after `npm run pack` (which includes `agsemo.ehpk`, which is not committed). Fixtures contain only synthetic messages (`tests/fixtures-synthetic.test.ts`). |
 | Status | **PASS** |
 | Scope | local fakes, history scan, bundle scan, packaged `.ehpk` |
-| Evidence | `tests/hygiene.test.ts`: "P0-12 the published tree has no agent files, copies of non-public documents, key-shaped strings or attribution lines". `scripts/scan-history.test.ts` and the command `npm run scan:history` (R6). `apps/g2/scripts/scan-bundle.test.ts` ("P0-12 a clean build directory and manifest pass", "P0-12 the real build output and stamped manifest are clean", and four more) and `npm run scan:bundle`, `npm run pack` (R7). `apps/server/src/services/audio-turns.test.ts`: "P0-12 the audio turn never logs the audio or the transcript, on success or on any error path". `scripts/scan-logs.ts` is the tool for the server log of a live run (a live log was not available). Run R1, `<CI_RUN>`. |
+| Evidence | `tests/hygiene.test.ts`: "P0-12 the published tree has no agent files, copies of non-public documents, key-shaped strings or attribution lines". `scripts/scan-history.test.ts` and the command `npm run scan:history` (R6). `apps/g2/scripts/scan-bundle.test.ts` ("P0-12 a clean build directory and manifest pass", "P0-12 the real build output and stamped manifest are clean", and four more) and `npm run scan:bundle`, `npm run pack` (R7). `apps/server/src/services/audio-turns.test.ts`: "P0-12 the audio turn never logs the audio or the transcript, on success or on any error path". `scripts/scan-logs.ts` is the tool for the server log of a live run (a live log was not available). Run R1, `https://github.com/agsemo/evenhub-agsemo/actions/runs/44839045196`. |
 
 ## How to re-run each check
 
