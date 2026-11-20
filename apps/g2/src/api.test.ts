@@ -107,6 +107,15 @@ test('an error without a contract body still yields a code, and a broken success
   assert.equal(!result.ok && result.code, 'BAD_RESPONSE');
 });
 
+test('a response whose body never ends times out instead of hanging', async () => {
+  const stalled = (async (): Promise<Response> => {
+    const body = new ReadableStream<Uint8Array>({ start() {} });
+    return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  const result = await createApi({ base: 'https://api.test', fetch: stalled, getToken: () => TOKEN, timeoutMs: 20 }).inbox(null);
+  assert.deepEqual(result, { ok: false, status: 0, code: 'TIMEOUT', message: 'request timed out' });
+});
+
 test('a network failure and a timeout are separate codes with status 0', async () => {
   const down = fakeFetch(() => Promise.reject(new TypeError('fetch failed')));
   const a = await createApi({ base: 'https://api.test', fetch: down.fetch, getToken: () => TOKEN }).inbox(null);

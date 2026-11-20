@@ -12,10 +12,11 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.smoke.json",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "simulate": "evenhub-simulator http://localhost:5173",
     "smoke": "node scripts/smoke.ts",
-    "pack": "npm run build && node scripts/stamp-manifest.ts && evenhub pack .build/app.json dist --sdk-ver 0.0.16 -o agsemo.ehpk",
+    "pack": "npm run build && node scripts/stamp-manifest.ts && node scripts/scan-bundle.ts && evenhub pack .build/app.json dist --sdk-ver 0.0.16 -o agsemo.ehpk",
+    "scan:bundle": "node scripts/scan-bundle.ts",
     "smoke:ui": "node scripts/smoke-ui.ts"
   },
   "dependencies": {

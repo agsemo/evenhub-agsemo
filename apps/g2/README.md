@@ -6,8 +6,9 @@ Even Hub app for the Even Realities G2 glasses. It is a standalone package, not 
 npm ci
 npm run dev        # Vite dev server on :5173
 npm run simulate   # simulator against the dev server
-npm run smoke      # headless simulator smoke of the scaffold, evidence in .smoke/
+npm run smoke      # headless simulator smoke of the scaffold (S1 to S3), evidence in .smoke/
 npm run smoke:ui   # every screen and the P0-11 checks against a local server, evidence in .smoke/ui-*
+npm run smoke:ui -- --docs   # the same, and copy the curated screenshots to docs/screens/ when all checks pass
 npm test           # node --test on the pure modules and the runtime on in-memory fakes
 npm run typecheck  # tsc for the app and for the smoke script
 npm run build      # type check and production bundle in dist/
@@ -73,8 +74,47 @@ AGSEMO_API_BASE=https://api.example.org npm run pack
 
 ## Local checks
 
-`npm run smoke:ui` starts the real server on a temporary SQLite file with a fake Telegram Bot API and a fake Notion API, a Vite dev server and the simulator, then drives the glasses through the simulator automation API. A small proxy between the app and the server counts requests, so "no write before the confirm gesture" is checked on the wire. It needs the root dependencies (`npm ci` in the repository root) and free ports, and it stops everything it starts. Screenshots of every screen are written to `.smoke/ui-*.png`, the console and request log to `.smoke/ui-console.txt` and `.smoke/ui-requests.txt`, and the result to `.smoke/ui-result.json`. No live service is involved.
+`npm run smoke` starts a Vite dev server, a stand-in for the pairing endpoint and the simulator, and checks three things on the final app: the startup page is created (S1, `createStartUpPageContainer` returns 0), one text change shows up in a `/api/screenshot/glasses` screenshot (S2), and one input from `/api/input` reaches the app handler (S3). The stand-in refuses the first pairing request, so the glasses show the offline text; it is then switched to answer, one click ("Click: try again") makes the app ask again, and the text changes to the pairing code. S2 compares the two screenshots pixel by pixel, S3 needs the `input click via ...` line of the app and the second pairing request. A double click on that screen must then reach `shutDownPageContainer(1)`. Evidence goes to `.smoke/` (`s2-before-input.png`, `s2-after-input.png`, `smoke-result.json`, the simulator log).
 
-### What the local run does not cover
+`npm run smoke:ui` starts the real server on a temporary SQLite file with a fake Telegram Bot API and a fake Notion API, a Vite dev server and the simulator, then drives the glasses through the simulator automation API. A small proxy between the app and the server counts requests, so "no write before the confirm gesture" is checked on the wire. It needs the root dependencies (`npm ci` in the repository root) and free ports, and it stops everything it starts. Screenshots of every screen are written to `.smoke/ui-*.png`, the console and request log to `.smoke/ui-console.txt` and `.smoke/ui-requests.txt`, and the result to `.smoke/ui-result.json`. No live service is involved, the microphone is never opened and all data is synthetic.
 
-The `.smoke/ui-*` screenshots are a partial set. They do not show: pairing expired and failed, the offline state, a detail card with a waiting draft, a draft that cannot be confirmed, the target picker, the recording indicator, the busy and confirming screens, and a preview page with an absolute due date. Restart restore in the simulator, the microphone path, the measured 63-byte list item limit and the 7-line body limit have no stored evidence either; the limits come from manual simulator runs. The run log records the intent kind and the envelope it came from (`sys`, `text` or `list`, with or without `eventType`), never a payload. The package ID availability check (`evenhub pack -c`) was not run.
+How the run is built, and why:
+
+- It runs in five short simulator sessions (a new simulator window and page each), about 2 minutes in total. The simulator is a native window with a web view. In earlier single-session runs on a machine where that window was hidden or covered, the page's timers fired about once per second from the start and stopped completely about 80 seconds after load, while the server side was still correct. That matches a web view that is throttled and then suspended because its window is not visible; it did not reproduce on the machine of the final runs, so the cause is inferred, not proven, and the split into short sessions is a workaround for it, not a fix of a known fault. Each session now stays well under a minute, and the script reports the page age and the time since the last request if a wait ever times out.
+- The simulator keeps no stored values between runs, so every new session starts unpaired and pairs again through the fake bot chat; the inbox, the items and a waiting draft come back from the server. Because of that, these runs do not exercise restoring a stored token or an in-progress draft on start; that is covered by unit tests with in-memory fakes. The check "new session never confirms a waiting draft" shows that a fresh session does not confirm a draft that is waiting on the server.
+- The server runs on a clock the script moves forward by 121 seconds, so the 120 second draft expiry does not need a real two minute wait. The server expires the draft on its own and the glasses only show what it answers; the check still asserts that nothing is written.
+- The Telegram client of the server has a 3 second timeout instead of 10 seconds (the 10 second production default and a real 120 second wait are therefore not run on the simulator), so a Bot API call that never answers ends `UNKNOWN` quickly. The outcome mapping is the same, and the check asserts that the reply was attempted once and not retried.
+- A Telegram handoff stores no due date, so the script sets a synthetic due date on one stored item. The card and the preview of that item then show an absolute date with its zone (`DEFAULT_TIMEZONE` of the local server is `Europe/Berlin`).
+- The long-reply screens use a display fixture: the proxy lengthens the Telegram text the glasses receive, and the server draft is not touched and is rejected.
+
+## Screens
+
+Simulator screenshots of the final build, produced by `npm run smoke:ui -- --docs`. They show synthetic data only; the pairing code is a short-lived code of a local run.
+
+| Screen | Screenshot |
+|---|---|
+| Pairing | [ui-01-pairing.png](docs/screens/ui-01-pairing.png) |
+| Root, empty | [ui-02-root-empty.png](docs/screens/ui-02-root-empty.png) |
+| Inbox, empty | [ui-03-inbox-empty.png](docs/screens/ui-03-inbox-empty.png) |
+| Root with items | [ui-04-root.png](docs/screens/ui-04-root.png) |
+| Inbox list | [ui-05-inbox-list.png](docs/screens/ui-05-inbox-list.png) |
+| Detail card with an absolute due date | [ui-06-detail.png](docs/screens/ui-06-detail.png) |
+| Detail card, related Notion tasks | [ui-07-detail-related-tasks.png](docs/screens/ui-07-detail-related-tasks.png) |
+| Detail card, evidence | [ui-09-detail-evidence.png](docs/screens/ui-09-detail-evidence.png) |
+| Reply template list | [ui-10-templates.png](docs/screens/ui-10-templates.png) |
+| Preview, page 1 (target and reply text) | [ui-11-preview-1.png](docs/screens/ui-11-preview-1.png) |
+| Preview, last page (task title, absolute due date with timezone, confirm hint) | [ui-12-preview-last-due.png](docs/screens/ui-12-preview-last-due.png) |
+| Receipt SUCCEEDED | [ui-13-receipt-succeeded.png](docs/screens/ui-13-receipt-succeeded.png) |
+| Detail card of a long request (also shown again after the reject) | [ui-14-detail-long-request.png](docs/screens/ui-14-detail-long-request.png) |
+| Long preview, pages 1, 2 and the last one with the confirm hint | [ui-15](docs/screens/ui-15-preview-long-1.png), [ui-16](docs/screens/ui-16-preview-long-2.png), [ui-17](docs/screens/ui-17-preview-long-last.png) |
+| Receipt PARTIAL (`Notion: created`, `Telegram: failed`) | [ui-19-receipt-partial.png](docs/screens/ui-19-receipt-partial.png) |
+| Receipt UNKNOWN (`Telegram result unknown. Do not retry yet.`) | [ui-20-receipt-unknown.png](docs/screens/ui-20-receipt-unknown.png) |
+| Detail card with a waiting draft (new session) | [ui-22-detail-waiting-draft.png](docs/screens/ui-22-detail-waiting-draft.png) |
+| Expiry notice | [ui-23-notice-expired.png](docs/screens/ui-23-notice-expired.png) |
+| Root before the exit | [ui-24-root.png](docs/screens/ui-24-root.png) |
+
+The numbers are the order of the screens in the run. Screens that repeat another one (the second related-tasks page, the first preview page again before the expiry, the long request's detail card after the reject) are not committed, hence the gaps. The root exit dialog has no screenshot: after `shutDownPageContainer(1)` the glasses page is gone and the exit dialog belongs to the host, so a capture is blank. The evidence for that step is the app log line `effect shutdown` and the simulator log line `ShutDownPageContainer`, both checked by the script (`.smoke/ui-console.txt`).
+
+### What has no evidence
+
+The committed screenshots do not show: pairing expired and failed, the offline state (the S2 screenshots of `npm run smoke` show the offline pairing text, they are not committed), a draft that cannot be confirmed, the target picker, the recording indicator, and the busy and confirming screens. Restoring a stored token after a restart has no simulator evidence either, because the simulator keeps no stored values between sessions: a new session pairs again and shows the server state, and the waiting draft is not confirmed. The microphone path (S4), the measured 63-byte list item limit and the 7-line body limit have no stored evidence; the limits come from manual simulator runs. The run log records the intent kind and the envelope it came from (`sys`, `text` or `list`, with or without `eventType`), never a payload. The package ID availability check (`evenhub pack -c`) was not run.

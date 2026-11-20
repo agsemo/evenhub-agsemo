@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true
   },
-  "include": ["scripts/smoke-ui.ts"]
+  "include": ["scripts/smoke.ts", "scripts/smoke-ui.ts"]
 }

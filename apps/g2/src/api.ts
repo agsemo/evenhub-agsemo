@@ -68,6 +68,25 @@ function errorOf(body: unknown): { code: string; message: string } | null {
   return { code, message: typeof message === 'string' ? message : '' };
 }
 
+/** Reads the body, and gives up as soon as the signal aborts even if the body stream ignores it. */
+function readText(response: Response, signal: AbortSignal): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = (): void => reject(new Error('aborted'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    response.text().then(
+      (text) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(text);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export interface ApiClient {
   createPairingSession(body?: CreatePairingSessionRequest): Promise<ApiResult<CreatePairingSessionResponse>>;
   pollPairing(sessionId: string, pollSecret: string): Promise<ApiResult<PairingStatusResponse>>;
@@ -98,39 +117,44 @@ export function createApi(options: ApiOptions): ApiClient {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? defaultTimeout);
-    let response: Response;
+    // The timer stays armed until the body has been read: a response whose body never ends must time out
+    // too, otherwise the caller (the poll loop) would wait forever.
     try {
-      response = await options.fetch(`${base}${path}`, {
-        method,
-        headers,
-        body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        credentials: 'omit',
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-    } catch (error) {
-      const aborted = error instanceof Error && error.name === 'AbortError';
-      return failure(0, aborted ? 'TIMEOUT' : 'NETWORK', aborted ? 'request timed out' : 'server not reachable');
+      let response: Response;
+      try {
+        response = await options.fetch(`${base}${path}`, {
+          method,
+          headers,
+          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          credentials: 'omit',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+      } catch (error) {
+        const aborted = error instanceof Error && error.name === 'AbortError';
+        return failure(0, aborted ? 'TIMEOUT' : 'NETWORK', aborted ? 'request timed out' : 'server not reachable');
+      }
+
+      if (response.status === 304) return { ok: true, notModified: true, status: 304 };
+
+      let parsed: unknown = null;
+      try {
+        const text = await readText(response, controller.signal);
+        parsed = text === '' ? null : JSON.parse(text);
+      } catch {
+        if (controller.signal.aborted) return failure(0, 'TIMEOUT', 'request timed out');
+        parsed = undefined;
+      }
+
+      if (!response.ok) {
+        const error = errorOf(parsed);
+        return failure(response.status, error?.code ?? `HTTP_${response.status}`, error?.message ?? '');
+      }
+      if (parsed === undefined || parsed === null) return failure(response.status, 'BAD_RESPONSE', 'unreadable response');
+      return { ok: true, notModified: false, status: response.status, data: parsed as T };
     } finally {
       clearTimeout(timer);
     }
-
-    if (response.status === 304) return { ok: true, notModified: true, status: 304 };
-
-    let parsed: unknown = null;
-    try {
-      const text = await response.text();
-      parsed = text === '' ? null : JSON.parse(text);
-    } catch {
-      parsed = undefined;
-    }
-
-    if (!response.ok) {
-      const error = errorOf(parsed);
-      return failure(response.status, error?.code ?? `HTTP_${response.status}`, error?.message ?? '');
-    }
-    if (parsed === undefined || parsed === null) return failure(response.status, 'BAD_RESPONSE', 'unreadable response');
-    return { ok: true, notModified: false, status: response.status, data: parsed as T };
   }
 
   const id = encodeURIComponent;

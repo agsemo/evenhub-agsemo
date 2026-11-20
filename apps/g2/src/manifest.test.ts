@@ -34,7 +34,8 @@ test('S1 versions are pinned exactly', () => {
 
 test('S8 pack uses the stamped manifest and never runs the package ID check', () => {
   const pack: string = read('package.json').scripts.pack;
-  assert.match(pack, /node scripts\/stamp-manifest\.ts && evenhub pack \.build\/app\.json dist /);
+  assert.match(pack, /node scripts\/stamp-manifest\.ts && node scripts\/scan-bundle\.ts && evenhub pack \.build\/app\.json dist /, 'the secret scan runs after the stamp and before the pack');
+  assert.equal(read('package.json').scripts['scan:bundle'], 'node scripts/scan-bundle.ts');
   assert.doesNotMatch(pack, /(^|\s)(-c|--check)(\s|$)/);
 });
 
