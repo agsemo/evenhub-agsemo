@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agsemo:schema:work-proposal",
+  "title": "Work pack ActionProposal",
+  "description": "Only notion.create_task and telegram.reply, at most one of each, always in that order.",
+  "$ref": "urn:agsemo:schema:proposal",
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/step" },
+      "contains": { "$ref": "#/$defs/isNotionStep" },
+      "minContains": 0,
+      "maxContains": 1,
+      "if": { "minItems": 2 },
+      "then": {
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [{ "$ref": "#/$defs/isNotionStep" }, { "$ref": "#/$defs/isTelegramStep" }]
+      }
+    }
+  },
+  "$defs": {
+    "isNotionStep": { "type": "object", "required": ["type"], "properties": { "type": { "const": "notion.create_task" } } },
+    "isTelegramStep": { "type": "object", "required": ["type"], "properties": { "type": { "const": "telegram.reply" } } },
+    "step": {
+      "if": { "$ref": "#/$defs/isNotionStep" },
+      "then": { "$ref": "#/$defs/notionStep" },
+      "else": {
+        "if": { "$ref": "#/$defs/isTelegramStep" },
+        "then": { "$ref": "#/$defs/telegramStep" },
+        "else": false
+      }
+    },
+    "notionStep": {
+      "type": "object",
+      "required": ["stepId", "type", "title", "due", "project", "sourceUrl", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "stepId": { "$ref": "urn:agsemo:schema:proposal#/$defs/id" },
+        "type": { "const": "notion.create_task" },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001F\\u007F]+$"
+        },
+        "due": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/due" }] },
+        "project": { "type": ["string", "null"], "minLength": 1, "maxLength": 80 },
+        "sourceUrl": { "type": ["string", "null"], "pattern": "^https://t\\.me/[^\\s]{1,2000}$" },
+        "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" }
+      }
+    },
+    "telegramStep": {
+      "type": "object",
+      "required": ["stepId", "type", "targetRef", "text", "attribution"],
+      "additionalProperties": false,
+      "properties": {
+        "stepId": { "$ref": "urn:agsemo:schema:proposal#/$defs/id" },
+        "type": { "const": "telegram.reply" },
+        "targetRef": { "$ref": "urn:agsemo:schema:proposal#/$defs/targetRef" },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+$"
+        },
+        "attribution": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+        }
+      }
+    },
+    "due": {
+      "type": "object",
+      "required": ["at", "timezone"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "$ref": "urn:agsemo:schema:proposal#/$defs/timestamp" },
+        "timezone": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_+\\-/]{0,63}$" }
+      }
+    }
+  }
+}

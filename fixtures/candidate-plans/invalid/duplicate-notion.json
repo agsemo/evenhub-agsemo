@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "One",
+      "due": null
+    },
+    {
+      "type": "notion.create_task",
+      "title": "Two",
+      "due": null
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

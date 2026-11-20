@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "Task",
+      "due": "2026-11-27T16:00:00+01:00"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

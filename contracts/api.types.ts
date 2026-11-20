@@ -1,0 +1,282 @@
+// HTTP DTOs between the G2 client and the server.
+// Auth: `Authorization: Bearer <device token>` on every route except /healthz,
+// the pairing routes and the Telegram webhook. Tokens never appear in URLs.
+
+import type {
+  ActionType,
+  IsoTimestamp,
+  OutboxStepStatus,
+  ProposalOutcome,
+  ProposalState,
+  ProposalStep,
+  WorkItemStatus,
+} from './agsemo.types.ts';
+
+// ---------------------------------------------------------------------------
+// Errors: `{"error":{"code":"PROPOSAL_EXPIRED","message":"..."}}`
+// ---------------------------------------------------------------------------
+
+export const ERROR_CODES = [
+  'BAD_REQUEST',
+  'VALIDATION_FAILED',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'FORBIDDEN_ORIGIN',
+  'NOT_FOUND',
+  'METHOD_NOT_ALLOWED',
+  'CONFLICT',
+  'PAYLOAD_TOO_LARGE',
+  'UNSUPPORTED_MEDIA_TYPE',
+  'RATE_LIMITED',
+  'INTERNAL',
+  'NOT_IMPLEMENTED',
+  'SERVICE_UNAVAILABLE',
+  'PROVIDER_UNAVAILABLE',
+  'CONSENT_REQUIRED',
+  'PAIRING_CODE_INVALID',
+  'PAIRING_EXPIRED',
+  'PAIRING_NOT_FOUND',
+  'PROPOSAL_EXPIRED',
+  'PROPOSAL_STALE',
+  'PROPOSAL_NOT_CONFIRMABLE',
+  'PROPOSAL_INVALIDATED',
+  'TARGET_UNKNOWN',
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export interface ApiErrorBody {
+  error: { code: ErrorCode; message: string };
+}
+
+// ---------------------------------------------------------------------------
+// GET /healthz  (no auth, no secrets)
+// ---------------------------------------------------------------------------
+
+export interface HealthResponse {
+  status: 'ok';
+  time: IsoTimestamp;
+}
+
+// ---------------------------------------------------------------------------
+// POST /v1/pairing/sessions  (no auth)
+// GET  /v1/pairing/sessions/:id  (Authorization: Bearer <pollSecret>)
+// ---------------------------------------------------------------------------
+
+export interface CreatePairingSessionRequest {
+  deviceLabel?: string;
+}
+
+export interface CreatePairingSessionResponse {
+  sessionId: string;
+  /** 8 characters, shown on the glasses, confirmed with /pair CODE in the private bot chat. */
+  code: string;
+  /** At least 128 bits, shown once, sent back as a bearer credential when polling. */
+  pollSecret: string;
+  expiresAt: IsoTimestamp;
+  pollIntervalMs: number;
+}
+
+export type PairingStatus = 'PENDING' | 'READY' | 'CLAIMED' | 'EXPIRED';
+
+export interface PairingStatusResponse {
+  status: PairingStatus;
+  /** Present exactly once, on the first response with status READY. */
+  token: string | null;
+  tokenExpiresAt: IsoTimestamp | null;
+}
+
+// ---------------------------------------------------------------------------
+// POST /v1/webhooks/telegram  (header X-Telegram-Bot-Api-Secret-Token)
+// ---------------------------------------------------------------------------
+
+export interface TelegramUser {
+  id: number;
+  is_bot?: boolean;
+  first_name?: string;
+  username?: string;
+}
+
+export interface TelegramChat {
+  id: number;
+  type: 'private' | 'group' | 'supergroup' | 'channel';
+  title?: string;
+}
+
+export interface TelegramMessage {
+  message_id: number;
+  message_thread_id?: number;
+  from?: TelegramUser;
+  chat: TelegramChat;
+  date: number;
+  text?: string;
+  entities?: { type: string; offset: number; length: number }[];
+  reply_to_message?: { message_id: number; from?: TelegramUser };
+}
+
+export interface TelegramUpdate {
+  update_id: number;
+  message?: TelegramMessage;
+  edited_message?: TelegramMessage;
+  callback_query?: { id: string; from: TelegramUser; message?: TelegramMessage; data?: string };
+  my_chat_member?: { chat: TelegramChat; from: TelegramUser };
+}
+
+export interface WebhookAck {
+  ok: true;
+}
+
+// ---------------------------------------------------------------------------
+// GET /v1/inbox, GET /v1/items/:id
+// ---------------------------------------------------------------------------
+
+export interface InboxItemDto {
+  id: string;
+  /** Short main content, at most two lines on the glasses. */
+  summary: string;
+  sourceLabel: string;
+  dueAt: IsoTimestamp | null;
+  /** IANA timezone for showing dueAt. */
+  timezone: string;
+  receivedAt: IsoTimestamp;
+  status: WorkItemStatus;
+  activeProposalId: string | null;
+}
+
+export interface InboxResponse {
+  /** Changes whenever the list changes. Also sent as ETag. */
+  version: string;
+  items: InboxItemDto[];
+}
+
+export interface EvidenceDto {
+  ref: string;
+  authorLabel: string;
+  text: string;
+  at: IsoTimestamp;
+}
+
+export interface NotionTaskDto {
+  id: string;
+  title: string;
+  status: string;
+  dueAt: IsoTimestamp | null;
+  url: string | null;
+}
+
+export interface TargetDto {
+  targetRef: string;
+  label: string;
+}
+
+export interface ReplyTemplateDto {
+  id: string;
+  label: string;
+  replyText: string;
+  taskTitle: string | null;
+}
+
+export interface ItemDetailResponse {
+  version: string;
+  item: InboxItemDto;
+  evidence: EvidenceDto[];
+  notionContextStatus: 'OK' | 'UNAVAILABLE' | 'DISABLED';
+  notionTasks: NotionTaskDto[];
+  targets: TargetDto[];
+  templates: ReplyTemplateDto[];
+}
+
+// ---------------------------------------------------------------------------
+// POST /v1/turns, POST /v1/audio-turns
+// ---------------------------------------------------------------------------
+
+export type TurnRequest =
+  | { kind: 'TEMPLATE'; itemId: string; templateId: string; targetRef?: string }
+  | { kind: 'TEXT'; itemId: string; text: string };
+
+export interface ProposalDto {
+  id: string;
+  workItemId: string;
+  revision: number;
+  state: ProposalState;
+  canonicalHash: string;
+  /** Single-use confirmation nonce, null once the proposal can no longer be confirmed. */
+  nonce: string | null;
+  createdAt: IsoTimestamp;
+  expiresAt: IsoTimestamp;
+  /** Exact steps to preview. Nothing hidden may be executed. */
+  steps: ProposalStep[];
+  targets: TargetDto[];
+  receiptId: string | null;
+  /** Changes whenever state or revision changes. Also sent as ETag. */
+  version: string;
+}
+
+export type TurnResponse =
+  | { status: 'PROPOSAL'; proposal: ProposalDto }
+  | { status: 'NEEDS_CLARIFICATION'; question: string };
+
+/** Audio is a 16 kHz mono 16-bit WAV, base64 encoded, at most about 15 seconds. */
+export interface AudioTurnRequest {
+  itemId: string;
+  mimeType: 'audio/wav';
+  audioBase64: string;
+}
+
+export interface AudioTurnResponse {
+  transcript: string | null;
+  result: TurnResponse;
+}
+
+// ---------------------------------------------------------------------------
+// GET /v1/proposals/:id, POST /v1/proposals/:id/confirm, POST /v1/proposals/:id/cancel
+// ---------------------------------------------------------------------------
+
+export type GetProposalResponse = ProposalDto;
+
+/** Only identifiers and the nonce travel. The server never executes anything the client sends. */
+export interface ConfirmRequest {
+  revision: number;
+  hash: string;
+  nonce: string;
+}
+
+export interface ConfirmResponse {
+  proposalId: string;
+  state: ProposalState;
+  /** Equal to the proposal id. A repeated confirm returns the same value. */
+  receiptId: string;
+}
+
+export type CancelProposalResponse = ProposalDto;
+
+// ---------------------------------------------------------------------------
+// GET /v1/receipts/:id  (id is the receiptId from ConfirmResponse)
+// ---------------------------------------------------------------------------
+
+export interface StepReceiptDto {
+  stepId: string;
+  type: ActionType;
+  status: OutboxStepStatus;
+  providerRef: string | null;
+  errorCode: string | null;
+  finishedAt: IsoTimestamp | null;
+}
+
+export interface ReceiptDto {
+  id: string;
+  proposalId: string;
+  outcome: ProposalOutcome | 'PENDING';
+  steps: StepReceiptDto[];
+  version: string;
+}
+
+export type GetReceiptResponse = ReceiptDto;
+
+// ---------------------------------------------------------------------------
+// DELETE /v1/profile
+// ---------------------------------------------------------------------------
+
+export interface DeleteProfileResponse {
+  deleted: true;
+}

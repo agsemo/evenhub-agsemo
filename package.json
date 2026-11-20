@@ -1,0 +1,24 @@
+{
+  "name": "agsemo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "agsemo server: handoff from Telegram to Notion and Telegram replies, confirmed on Even Realities G2",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"src/**/*.test.ts\" \"apps/server/**/*.test.ts\" \"scripts/**/*.test.ts\" \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "start": "node --env-file-if-exists=.env apps/server/src/main.ts",
+    "dev": "node --env-file-if-exists=.env --watch apps/server/src/main.ts"
+  },
+  "dependencies": {
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

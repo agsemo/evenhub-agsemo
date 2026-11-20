@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agsemo:schema:candidate-plan",
+  "title": "CandidatePlan",
+  "description": "Untrusted planner or template output. It has no server-owned fields and no free-form destinations, and it can never be executed directly.",
+  "type": "object",
+  "required": ["steps", "evidenceRefs", "ambiguityFlags", "needsClarification"],
+  "additionalProperties": false,
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/step" },
+      "contains": { "$ref": "#/$defs/isNotionStep" },
+      "minContains": 0,
+      "maxContains": 1,
+      "if": { "minItems": 2 },
+      "then": {
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [{ "$ref": "#/$defs/isNotionStep" }, { "$ref": "#/$defs/isTelegramStep" }]
+      }
+    },
+    "evidenceRefs": {
+      "type": "array",
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$" }
+    },
+    "ambiguityFlags": {
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "enum": ["DUE_UNCLEAR", "RECIPIENT_UNCLEAR", "TEXT_UNCLEAR"] }
+    },
+    "needsClarification": { "type": "boolean" }
+  },
+  "$defs": {
+    "isNotionStep": { "type": "object", "required": ["type"], "properties": { "type": { "const": "notion.create_task" } } },
+    "isTelegramStep": { "type": "object", "required": ["type"], "properties": { "type": { "const": "telegram.reply" } } },
+    "step": {
+      "if": { "$ref": "#/$defs/isNotionStep" },
+      "then": { "$ref": "#/$defs/notionStep" },
+      "else": {
+        "if": { "$ref": "#/$defs/isTelegramStep" },
+        "then": { "$ref": "#/$defs/telegramStep" },
+        "else": false
+      }
+    },
+    "notionStep": {
+      "type": "object",
+      "required": ["type", "title", "due"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "notion.create_task" },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001F\\u007F]+$"
+        },
+        "due": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?)?$"
+        }
+      }
+    },
+    "telegramStep": {
+      "type": "object",
+      "required": ["type", "targetRef", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "telegram.reply" },
+        "targetRef": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]+$"
+        }
+      }
+    }
+  }
+}

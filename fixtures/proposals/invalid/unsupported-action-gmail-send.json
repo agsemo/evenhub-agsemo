@@ -1,0 +1,36 @@
+{
+  "id": "prop_demo_0001",
+  "ownerId": "prn_demo_owner",
+  "workspaceId": "ws_demo",
+  "revision": 1,
+  "createdAt": "2026-11-25T10:00:00.000Z",
+  "expiresAt": "2026-11-25T10:02:00.000Z",
+  "policyVersion": "work-p0-1",
+  "workItemId": "wi_demo_0001",
+  "sourceRevisions": [
+    {
+      "source": "telegram",
+      "externalId": "-1001234567890:42",
+      "revision": 1
+    }
+  ],
+  "resolvedTargets": [
+    {
+      "targetRef": "tgt_demo_group",
+      "kind": "telegram_chat",
+      "chatId": "-1001234567890",
+      "threadId": "77",
+      "replyToMessageId": "42",
+      "label": "Orion team / handoff"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "step_x",
+      "type": "gmail.send",
+      "to": "someone",
+      "body": "hello"
+    }
+  ],
+  "canonicalHash": "b6e2af2790fc3f864fb5b2b972f899004d905d1282da65f82b1e508c8fc359e7"
+}

@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "Prepare the Orion notes",
+      "due": "2026-11-30"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

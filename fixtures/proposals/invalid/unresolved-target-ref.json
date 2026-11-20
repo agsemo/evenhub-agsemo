@@ -1,0 +1,49 @@
+{
+  "id": "prop_demo_0001",
+  "ownerId": "prn_demo_owner",
+  "workspaceId": "ws_demo",
+  "revision": 1,
+  "createdAt": "2026-11-25T10:00:00.000Z",
+  "expiresAt": "2026-11-25T10:02:00.000Z",
+  "policyVersion": "work-p0-1",
+  "workItemId": "wi_demo_0001",
+  "sourceRevisions": [
+    {
+      "source": "telegram",
+      "externalId": "-1001234567890:42",
+      "revision": 1
+    }
+  ],
+  "resolvedTargets": [
+    {
+      "targetRef": "tgt_demo_group",
+      "kind": "telegram_chat",
+      "chatId": "-1001234567890",
+      "threadId": "77",
+      "replyToMessageId": "42",
+      "label": "Orion team / handoff"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "step_notion_1",
+      "type": "notion.create_task",
+      "title": "Send the Orion demo",
+      "due": {
+        "at": "2026-11-27T15:00:00.000Z",
+        "timezone": "Europe/Berlin"
+      },
+      "project": "Orion",
+      "sourceUrl": "https://t.me/c/1234567890/42",
+      "requestId": "req_demo_0001"
+    },
+    {
+      "stepId": "step_telegram_1",
+      "type": "telegram.reply",
+      "targetRef": "tgt_foreign",
+      "text": "I will send the demo at 16:00.\n\nSent by the agsemo bot on approval of Demo Owner.",
+      "attribution": "Sent by the agsemo bot on approval of Demo Owner."
+    }
+  ],
+  "canonicalHash": "f61be94eb25557daa52473d79ef2d0f3727b78bd05f37bd0482e5c99ec5ef5d2"
+}

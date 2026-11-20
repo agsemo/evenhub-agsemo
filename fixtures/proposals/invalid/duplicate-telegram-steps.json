@@ -1,0 +1,44 @@
+{
+  "id": "prop_demo_0001",
+  "ownerId": "prn_demo_owner",
+  "workspaceId": "ws_demo",
+  "revision": 1,
+  "createdAt": "2026-11-25T10:00:00.000Z",
+  "expiresAt": "2026-11-25T10:02:00.000Z",
+  "policyVersion": "work-p0-1",
+  "workItemId": "wi_demo_0001",
+  "sourceRevisions": [
+    {
+      "source": "telegram",
+      "externalId": "-1001234567890:42",
+      "revision": 1
+    }
+  ],
+  "resolvedTargets": [
+    {
+      "targetRef": "tgt_demo_group",
+      "kind": "telegram_chat",
+      "chatId": "-1001234567890",
+      "threadId": "77",
+      "replyToMessageId": "42",
+      "label": "Orion team / handoff"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "step_telegram_1",
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "I will send the demo at 16:00.\n\nSent by the agsemo bot on approval of Demo Owner.",
+      "attribution": "Sent by the agsemo bot on approval of Demo Owner."
+    },
+    {
+      "stepId": "step_telegram_2",
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "I will send the demo at 16:00.\n\nSent by the agsemo bot on approval of Demo Owner.",
+      "attribution": "Sent by the agsemo bot on approval of Demo Owner."
+    }
+  ],
+  "canonicalHash": "f705c84a6212b5250dec0e095a15addf2d32a9f8e98f6cc24bfaf22bc35e7ef9"
+}

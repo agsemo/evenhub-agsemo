@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {
+      "type": "http.request",
+      "url": "https://evil.example"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

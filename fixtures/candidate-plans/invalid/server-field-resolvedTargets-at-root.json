@@ -1,0 +1,29 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "Send the Orion demo",
+      "due": "2026-11-27T16:00"
+    },
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "I will send the demo at 16:00."
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false,
+  "resolvedTargets": [
+    {
+      "targetRef": "tgt_demo_group",
+      "kind": "telegram_chat",
+      "chatId": "-1001234567890",
+      "threadId": "77",
+      "replyToMessageId": "42",
+      "label": "Orion team / handoff"
+    }
+  ]
+}

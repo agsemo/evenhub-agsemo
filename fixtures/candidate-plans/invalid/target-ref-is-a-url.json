@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "type": "telegram.reply",
+      "targetRef": "https://evil.example/x",
+      "text": "Hi"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

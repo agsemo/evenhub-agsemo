@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "Send the Orion demo",
+      "due": "2026-11-27T16:00"
+    },
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "I will send the demo at 16:00."
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [
+    "DUE_UNCLEAR"
+  ],
+  "needsClarification": false
+}

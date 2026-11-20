@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "Hi",
+      "chatId": "-100999"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

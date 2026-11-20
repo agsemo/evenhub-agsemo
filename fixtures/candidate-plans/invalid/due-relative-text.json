@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "type": "notion.create_task",
+      "title": "Task",
+      "due": "tomorrow"
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

@@ -1,0 +1,551 @@
+{
+  "description": "Expected validator result for every fixture file. expectCodes is the exact set of issue codes.",
+  "fixtures": [
+    {
+      "file": "proposals/valid/notion-and-telegram.json",
+      "schema": "work-proposal",
+      "valid": true
+    },
+    {
+      "file": "proposals/valid/telegram-only.json",
+      "schema": "work-proposal",
+      "valid": true
+    },
+    {
+      "file": "proposals/valid/notion-only-no-due.json",
+      "schema": "work-proposal",
+      "valid": true
+    },
+    {
+      "file": "proposals/valid/unicode-text.json",
+      "schema": "work-proposal",
+      "valid": true
+    },
+    {
+      "file": "proposals/invalid/unsupported-action-gmail-send.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNSUPPORTED_ACTION",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/unsupported-action-notion-delete.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNSUPPORTED_ACTION",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/duplicate-notion-steps.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "DUPLICATE_STEP_TYPE",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/duplicate-telegram-steps.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "DUPLICATE_STEP_TYPE",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/telegram-before-notion.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "STEP_ORDER",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/three-steps.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "DUPLICATE_STEP_TYPE",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/no-steps.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/duplicate-step-ids.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "DUPLICATE_STEP_ID"
+      ]
+    },
+    {
+      "file": "proposals/invalid/arbitrary-url-in-step.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNKNOWN_FIELD"
+      ]
+    },
+    {
+      "file": "proposals/invalid/raw-chat-id-in-step.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNKNOWN_FIELD"
+      ]
+    },
+    {
+      "file": "proposals/invalid/tool-call-at-root.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNKNOWN_FIELD"
+      ]
+    },
+    {
+      "file": "proposals/invalid/missing-hash.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/hash-mismatch-after-text-edit.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "HASH_MISMATCH"
+      ]
+    },
+    {
+      "file": "proposals/invalid/hash-mismatch-after-due-edit.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "HASH_MISMATCH"
+      ]
+    },
+    {
+      "file": "proposals/invalid/hash-not-hex.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/unresolved-target-ref.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNRESOLVED_TARGET",
+        "UNUSED_TARGET"
+      ]
+    },
+    {
+      "file": "proposals/invalid/target-ref-is-a-url.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/attribution-missing-from-text.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "ATTRIBUTION_MISSING"
+      ]
+    },
+    {
+      "file": "proposals/invalid/timestamp-with-offset.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/ttl-not-after-creation.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "BAD_TTL"
+      ]
+    },
+    {
+      "file": "proposals/invalid/revision-zero.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/due-without-timezone.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/due-relative-text.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/source-url-not-https.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/blank-reply-text.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/telegram-id-not-decimal.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/not-an-object.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/valid/notion-and-telegram.json",
+      "schema": "candidate-plan",
+      "valid": true
+    },
+    {
+      "file": "candidate-plans/valid/telegram-only.json",
+      "schema": "candidate-plan",
+      "valid": true
+    },
+    {
+      "file": "candidate-plans/valid/notion-date-only.json",
+      "schema": "candidate-plan",
+      "valid": true
+    },
+    {
+      "file": "candidate-plans/valid/needs-clarification-no-steps.json",
+      "schema": "candidate-plan",
+      "valid": true
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-ownerId-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-workspaceId-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-revision-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-expiresAt-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-canonicalHash-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-resolvedTargets-at-root.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-resolved-targets-in-step.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/server-field-expires-at-in-step.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SERVER_OWNED_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/raw-chat-id-in-step.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "UNKNOWN_FIELD"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/unsupported-action.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "UNSUPPORTED_ACTION",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/telegram-before-notion.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "STEP_ORDER",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/duplicate-notion.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "DUPLICATE_STEP_TYPE",
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/target-ref-is-a-url.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/due-with-offset.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/due-relative-text.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/too-many-evidence-refs.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/missing-needs-clarification.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/text-not-nfc.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "NOT_NORMALIZED"
+      ]
+    },
+    {
+      "file": "proposals/invalid/text-lone-surrogate.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "NOT_NORMALIZED"
+      ]
+    },
+    {
+      "file": "proposals/invalid/ttl-exceeds-120s.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "TTL_TOO_LONG"
+      ]
+    },
+    {
+      "file": "proposals/invalid/timestamp-nonexistent-date.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "INVALID_TIMESTAMP"
+      ]
+    },
+    {
+      "file": "proposals/invalid/due-at-nonexistent-date.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "INVALID_TIMESTAMP"
+      ]
+    },
+    {
+      "file": "proposals/invalid/due-timezone-unknown.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNKNOWN_TIMEZONE"
+      ]
+    },
+    {
+      "file": "proposals/invalid/attribution-not-own-paragraph.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "ATTRIBUTION_MISSING"
+      ]
+    },
+    {
+      "file": "proposals/invalid/attribution-too-short.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/chat-id-leading-zero.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/chat-id-negative-zero.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/thread-id-negative.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/reply-to-message-id-negative.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "proposals/invalid/unused-target-notion-only.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "UNUSED_TARGET"
+      ]
+    },
+    {
+      "file": "proposals/invalid/source-url-foreign-host.json",
+      "schema": "work-proposal",
+      "valid": false,
+      "expectCodes": [
+        "SCHEMA"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/due-nonexistent-date.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "INVALID_DATE"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/ambiguity-without-clarification.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "CLARIFICATION_REQUIRED"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/clarification-with-steps.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "STEPS_WITH_CLARIFICATION"
+      ]
+    },
+    {
+      "file": "candidate-plans/invalid/no-steps-without-clarification.json",
+      "schema": "candidate-plan",
+      "valid": false,
+      "expectCodes": [
+        "NO_STEPS"
+      ]
+    }
+  ]
+}

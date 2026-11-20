@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "Hi",
+      "resolvedTargets": [
+        {
+          "targetRef": "tgt_demo_group",
+          "kind": "telegram_chat",
+          "chatId": "-1001234567890",
+          "threadId": "77",
+          "replyToMessageId": "42",
+          "label": "Orion team / handoff"
+        }
+      ]
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

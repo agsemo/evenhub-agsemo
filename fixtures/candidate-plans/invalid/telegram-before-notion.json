@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "Hi"
+    },
+    {
+      "type": "notion.create_task",
+      "title": "Task",
+      "due": null
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}

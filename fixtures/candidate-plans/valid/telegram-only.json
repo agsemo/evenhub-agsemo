@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "type": "telegram.reply",
+      "targetRef": "tgt_demo_group",
+      "text": "Got it, thanks."
+    }
+  ],
+  "evidenceRefs": [
+    "ev_1"
+  ],
+  "ambiguityFlags": [],
+  "needsClarification": false
+}
