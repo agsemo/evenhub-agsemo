@@ -59,7 +59,7 @@ function isSynthetic(match: string): boolean {
   return KNOWN_SYNTHETIC.some((pattern) => pattern.test(match)) || OBVIOUS_PLACEHOLDER.test(match);
 }
 
-test('P0-12 the published tree has no agent files, private spec copies, key-shaped strings or attribution lines', (t) => {
+test('P0-12 the published tree has no agent files, copies of non-public documents, key-shaped strings or attribution lines', (t) => {
   const files = listFiles();
   if (files === null) {
     t.skip('not a git checkout');

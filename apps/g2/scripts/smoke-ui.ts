@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAKE_ANTHROPIC_KEY, startFakeAnthropic } from '../../../src/adapters/anthropic/fake-server.ts';
 import { DATA_SOURCE_ID, FAKE_TOKEN, startFakeNotion } from '../../../src/adapters/notion/fake-server.ts';
 import { callbackQuery, groupMessage, privateMessage } from '../../../src/adapters/telegram/builders.ts';
 import { createTelegramReplier } from '../../../src/adapters/telegram/index.ts';
@@ -21,7 +22,8 @@ import { createLogger } from '../../../apps/server/src/log.ts';
 import { decodeRgbaPng, litPixels } from '../src/png.ts';
 
 // P0-11 and screen captures against the real simulator. The server is the real app on a temporary
-// SQLite file with a fake Telegram Bot API and a fake Notion API, all local, with synthetic data.
+// SQLite file with a fake Telegram Bot API, a fake Notion API and a fake Claude Messages API (the real
+// planner and the real Claude adapter talk to it), all local, with synthetic data.
 // A small proxy sits between the app and the server to count requests, so that "no write before the
 // confirm gesture" is checked on the wire. Evidence goes to .smoke/ui-*. Nothing external is touched
 // and the microphone is never opened.
@@ -36,6 +38,12 @@ import { decodeRgbaPng, litPixels } from '../src/png.ts';
 //     real two minute wait. The server expires the draft on its own, the glasses only show what it says.
 //   - the Telegram client of the server has a 3 s timeout (the production default is 10 s), so a Bot API
 //     call that never answers ends UNKNOWN in seconds. The outcome mapping is the same.
+// Two features of the P0 loop get their own checks: the due date question (the server answers NEEDS_CLARIFICATION
+// and the glasses ask; a click answers "no due date") and the AI draft (the reply list offers it first only when
+// the server says drafting is available). The planner is configured the way a deployment configures it, through
+// PLANNER_PROVIDER, PLANNER_API_KEY and PLANNER_API_BASE_URL, and points at the local fake. The sessions that
+// check the template flow hide the `aiDraft` flag in the item answer (a display fixture of the proxy), so the
+// reply list there is the plain template list; the AI session shows the server's own answer.
 // `--docs` copies the curated screenshots into docs/screens/ when every check passed.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,11 +127,22 @@ const GROUP = { chatId: -1_001_000_000_001, topicId: 77, title: 'Demo Group', bo
 const BOT_TOKEN = '7000000001:AADemoLocalFakeTokenNotReal000000';
 const WEBHOOK_SECRET = 'demo-local-webhook-secret';
 
+/** What the fake model answers: a valid draft that names the issued reply target and the one evidence snippet. */
+const AI_REPLY_TEXT = 'Thanks, I will send the pricing sheet to the Orion team.';
+const AI_TASK_NAME = 'Send the pricing sheet to the Orion team';
+
 interface Seen {
   method: string;
   path: string;
   status: number;
   at: number;
+}
+
+/** A turn request as it crossed the proxy, with what the server answered. */
+interface TurnSeen {
+  request: { kind?: string; itemId?: string; noDueDate?: boolean; templateId?: string };
+  status: string;
+  field: string | null;
 }
 
 const LONG_REPLY_TEXT = `${[
@@ -152,6 +171,7 @@ const skewedClock: Clock = {
 async function startBackend(vitePort: number) {
   const telegram = await startFakeBotApi({ token: BOT_TOKEN });
   const notion = await startFakeNotion();
+  const claude = await startFakeAnthropic({ apiKey: FAKE_ANTHROPIC_KEY });
   const dir = mkdtempSync(join(tmpdir(), 'agsemo-g2-smoke-'));
   const origins = [`http://localhost:${vitePort}`, `http://127.0.0.1:${vitePort}`];
   const config = loadConfig({
@@ -172,6 +192,10 @@ async function startBackend(vitePort: number) {
     NOTION_TOKEN: FAKE_TOKEN,
     NOTION_API_BASE_URL: notion.baseUrl,
     NOTION_DATA_SOURCE_ID: DATA_SOURCE_ID,
+    PLANNER_PROVIDER: 'anthropic',
+    PLANNER_API_KEY: FAKE_ANTHROPIC_KEY,
+    PLANNER_API_BASE_URL: claude.baseUrl,
+    PLANNER_TIMEOUT_MS: '10000',
     DEFAULT_TIMEZONE: 'Europe/Berlin',
   });
   const app = createApp({
@@ -199,12 +223,15 @@ async function startBackend(vitePort: number) {
   app.startBackground();
 
   const seen: Seen[] = [];
-  const tamper = { longReply: false };
+  const tamper = { longReply: false, hideAiDraft: true };
+  const turns: TurnSeen[] = [];
   let lastReceiptOutcome = '';
   let pairingCode: string | null = null;
   let pairingsIssued = 0;
   let inboxOrder: string[] = [];
   const proxy = createHttpServer((req: IncomingMessage, res: ServerResponse) => {
+    const requestChunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => requestChunks.push(c));
     const upstream = httpRequest(
       { host: '127.0.0.1', port: serverPort, method: req.method, path: req.url, headers: req.headers },
       (answer) => {
@@ -222,6 +249,21 @@ async function startBackend(vitePort: number) {
             inboxOrder = (JSON.parse(body.toString('utf8')) as { items: Array<{ summary: string }> }).items.map((i) => i.summary);
           }
           let out = body;
+          if (req.method === 'POST' && path === '/v1/turns') {
+            try {
+              const sent = JSON.parse(Buffer.concat(requestChunks).toString('utf8')) as TurnSeen['request'];
+              const answered = JSON.parse(body.toString('utf8')) as { status?: string; field?: string };
+              turns.push({ request: sent, status: answered.status ?? '', field: answered.field ?? null });
+            } catch {
+              /* not JSON: the server rejected it, nothing to record */
+            }
+          }
+          if (tamper.hideAiDraft && req.method === 'GET' && answer.statusCode === 200 && /^\/v1\/items\/[^/]+$/.test(path)) {
+            const detail = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
+            delete detail.aiDraft;
+            out = Buffer.from(JSON.stringify(detail));
+            answer.headers['content-length'] = String(out.length);
+          }
           if (/^\/v1\/receipts\//.test(path) && answer.statusCode === 200) {
             lastReceiptOutcome = (JSON.parse(body.toString('utf8')) as { outcome: string }).outcome;
           }
@@ -265,6 +307,7 @@ async function startBackend(vitePort: number) {
     await app.close();
     await telegram.close();
     await notion.close();
+    await claude.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -273,7 +316,9 @@ async function startBackend(vitePort: number) {
     seen,
     telegram,
     notion,
+    claude,
     tamper,
+    turns,
     receiptOutcome: () => lastReceiptOutcome,
     code: () => pairingCode,
     pairingsIssued: () => pairingsIssued,
@@ -285,6 +330,33 @@ async function startBackend(vitePort: number) {
       app.deps.db
         .prepare('UPDATE work_items SET due_at = ?, version = version + 1, updated_at = ? WHERE id = ?')
         .run(dueAt, skewedClock.now().toISOString(), row.id);
+    },
+    /** Scripts the fake model: a valid draft for the item, bound to the item's issued reply target and its one evidence snippet. */
+    queueAiDraft(summaryPrefix: string): void {
+      const row = app.deps.db.prepare('SELECT targets_json FROM work_items WHERE summary LIKE ?').get(`${summaryPrefix}%`) as { targets_json: string } | undefined;
+      if (row === undefined) throw new Error(`no stored item starts with: ${summaryPrefix}`);
+      const targets = JSON.parse(row.targets_json) as Array<{ targetRef: string }>;
+      const targetRef = targets[0]?.targetRef;
+      if (targetRef === undefined) throw new Error('the stored item has no reply target');
+      claude.behaviors.push({
+        kind: 'text',
+        text: JSON.stringify({
+          replyText: AI_REPLY_TEXT,
+          taskName: AI_TASK_NAME,
+          dueCandidate: null,
+          duePhrase: null,
+          targetRef,
+          ambiguityFlags: [],
+          evidenceRefs: ['ev_1'],
+          claims: [
+            { text: 'The Orion team wants the pricing sheet', evidenceRef: 'ev_1', assumption: false },
+            { text: 'The sheet is ready to send', evidenceRef: null, assumption: true },
+          ],
+          needsClarification: false,
+        }),
+        model: 'claude-opus-5-5',
+        requestId: 'req_smoke_ai_1',
+      });
     },
     inboxIndex: (prefix: string) => inboxOrder.findIndex((summary) => summary.startsWith(prefix)),
     inboxSize: () => inboxOrder.length,
@@ -551,6 +623,7 @@ async function main(): Promise<void> {
   const VENUE = 'Confirm the venue booking';
   const LAUNCH = 'Share the launch checklist';
   const ROOM = 'Book the demo room';
+  const PRICING = 'Please send the pricing sheet';
   const groupReplies = (): number => backend.telegram.sentMessages().filter((m) => m.chat_id === GROUP.chatId).length;
   const groupSendCalls = (): number => backend.telegram.callsTo('sendMessage').length;
   const confirms = (): number => backend.count('POST', /\/confirm$/);
@@ -643,6 +716,11 @@ async function main(): Promise<void> {
   await waitLine(/screen templates/, at);
   await sleep(500);
   await shot('10-templates');
+  record(
+    'reply list without AI drafting offers the templates only',
+    drawn('"Got it, add a task", "Need time, add a task", "Ask for details", "Received"') && !drawn('AI draft'),
+    'the server reports no AI drafting for this item (the proxy drops the flag from the item answer; the real no-planner server is covered by tests/e2e/ai-draft.test.ts), the list is the four templates and has no "AI draft" row',
+  );
   at = await mark();
   await press('click');
   await waitLine(/screen preview page=0/, at, 20_000);
@@ -699,18 +777,87 @@ async function main(): Promise<void> {
   await reachRoot(backend);
   await toInbox(backend);
 
-  // A long reply (display only: the proxy lengthens the text the glasses receive, the server draft is
-  // not touched and is rejected below) shows the paging by byte size on the simulator.
+  // The request says "before the end of the week": the server cannot turn that into one date, so it asks
+  // instead of guessing. A long reply (display only: the proxy lengthens the text the glasses receive, the
+  // server draft is not touched and is rejected below) shows the paging by byte size on the simulator.
   backend.tamper.longReply = true;
   await openByPrefix(backend, LONG);
   await shot('14-detail-long-request');
-  await draft(0);
+  const notionBeforeDue = backend.notion.created.length;
+  const repliesBeforeDue = groupReplies();
+  const confirmsBeforeDue = confirms();
+  const turnsBeforeDue = backend.turns.length;
+  const quiet = (): boolean => confirms() === confirmsBeforeDue && backend.notion.created.length === notionBeforeDue && groupReplies() === repliesBeforeDue;
+
+  at = await mark();
+  await press('click');
+  await waitLine(/screen templates/, at);
+  at = await mark();
+  await press('click');
+  await waitLine(/screen due_choice/, at, 20_000);
+  await sleep(500);
+  await shot('25-due-question');
+  const asked = backend.turns[backend.turns.length - 1];
+  record(
+    'due question: an unclear due date shows the question and writes nothing',
+    backend.turns.length === turnsBeforeDue + 1 &&
+      asked?.status === 'NEEDS_CLARIFICATION' &&
+      asked.field === 'DUE' &&
+      asked.request.kind === 'TEMPLATE' &&
+      asked.request.noDueDate === undefined &&
+      drawn('Click: no due date') &&
+      drawn('Double click: back') &&
+      quiet(),
+    `the server answered NEEDS_CLARIFICATION for the DUE field, the glasses show the question with "Click: no due date", no proposal, no confirm request, no Notion page, no Telegram reply`,
+  );
+
+  // A long press does not answer the question and does not write.
+  await press('long_press', 900);
+  await press('long_press_release', 500);
+  record('due question: a long press neither answers nor writes', (await currentScreen()).startsWith('due_choice') && backend.turns.length === turnsBeforeDue + 1 && quiet(), 'still on the question, no second turn request, nothing written');
+
+  // A double click goes back to the item and sends nothing.
+  at = await mark();
+  await press('double_click', 900);
+  await waitLine(/screen detail/, at);
+  record('due question: a double click goes back to the item', backend.turns.length === turnsBeforeDue + 1 && quiet(), 'due question -> detail, no turn request, nothing written');
+
+  // Ask again and answer: a click means "no due date" and the same request is sent once more with noDueDate.
+  await sleep(500);
+  at = await mark();
+  await press('click');
+  await waitLine(/screen templates/, at);
+  at = await mark();
+  await press('click');
+  await waitLine(/screen due_choice/, at, 20_000);
+  await sleep(500);
+  at = await mark();
+  await press('click');
+  await waitLine(/screen preview page=0/, at, 20_000);
   backend.tamper.longReply = false;
+  await sleep(500);
+  const answered = backend.turns[backend.turns.length - 1];
+  record(
+    'due question: a click answers "no due date" and leads to a preview',
+    answered?.request.noDueDate === true &&
+      answered.request.kind === 'TEMPLATE' &&
+      answered.request.itemId === asked?.request.itemId &&
+      answered.status === 'PROPOSAL' &&
+      backend.turns.length === turnsBeforeDue + 3 &&
+      quiet(),
+    `the same request was sent again with noDueDate true (turn requests: ${backend.turns.length - turnsBeforeDue}), the server answered PROPOSAL, the preview opened, nothing written yet`,
+  );
   await shot('15-preview-long-1');
   await press('down', 700);
   await shot('16-preview-long-2');
+  const lastPageFrom = simulatorLog.length;
   const longLast = await toLastPage();
   await shot('17-preview-long-last');
+  record(
+    'due question: the last preview page says "No due date will be set" and nothing is written before the long press',
+    drawn('No due date will be set', lastPageFrom) && drawn('Task: ', lastPageFrom) && quiet(),
+    `last page (${longLast + 1}) shows the task title and "No due date will be set", confirm requests since the question: ${confirms() - confirmsBeforeDue}, Notion pages: ${backend.notion.created.length - notionBeforeDue}, Telegram replies: ${groupReplies() - repliesBeforeDue}`,
+  );
   record('P0-11 a long draft is split into several pages, the last one carries the confirm gesture', longLast >= 2, `pages: ${longLast + 1}`);
   const confirmsBefore = confirms();
   await press('double_click', 900);
@@ -833,6 +980,98 @@ async function main(): Promise<void> {
     simulatorLog.slice(logFromExit).some((l) => l.includes('ShutDownPageContainer')),
     'app called shutDownPageContainer(1), the simulator logged ShutDownPageContainer',
   );
+  await closeSim();
+
+  // =========================================================================
+  // Session 6: AI draft. The server offers it, the fake model answers, one confirm writes once
+  // =========================================================================
+  // The proxy now shows the item answer as the server sent it, with the aiDraft flag. A new handoff keeps
+  // the earlier sessions' inbox and counts as they were.
+  backend.tamper.hideAiDraft = false;
+  await backend.handoff('Please send the pricing sheet to the Orion team.');
+  await openSim('6 AI draft', vitePort);
+  await reachRoot(backend);
+  await waitFor('the new handoff in the inbox', async () => {
+    await sleep(2200);
+    return backend.inboxIndex(PRICING) >= 0 ? true : undefined;
+  }, 30_000);
+  await toInbox(backend);
+  await openByPrefix(backend, PRICING);
+  const aiConfirmsBefore = confirms();
+  const aiNotionBefore = backend.notion.created.length;
+  const aiRepliesBefore = groupReplies();
+  const modelCallsBefore = backend.claude.calls.length;
+
+  at = await mark();
+  await press('click');
+  await waitLine(/screen templates/, at);
+  await sleep(600);
+  await shot('26-reply-list-ai');
+  record(
+    'AI draft row: the reply list offers "AI draft" first when the server supports it',
+    /item_name: Some\(\["AI draft", "Got it, add a task", "Need time, add a task", "Ask for details", "Received"\]\)/.test(simulatorLog.slice(sim.logFrom).join('\n')) && backend.claude.calls.length === modelCallsBefore,
+    'the list is "AI draft" then the four templates, the model was not called to show it',
+  );
+
+  backend.queueAiDraft(PRICING);
+  at = await mark();
+  await press('click');
+  await waitLine(/screen preview page=0/, at, 30_000);
+  await sleep(600);
+  await shot('27-ai-preview');
+  const aiCall = backend.claude.calls[backend.claude.calls.length - 1];
+  record(
+    'AI draft: the fake model was asked once, with the planner key and no real network',
+    backend.claude.calls.length === modelCallsBefore + 1 && aiCall?.authorized === true && aiCall.path === '/v1/messages' && aiCall.method === 'POST',
+    `one POST /v1/messages to the local fake (${backend.claude.baseUrl.replace(/:\d+$/, ':<port>')}), the key was accepted`,
+  );
+  const aiTurn = backend.turns[backend.turns.length - 1];
+  record(
+    'AI draft: the preview carries the AI label and the drafted text, nothing is written yet',
+    aiTurn?.request.kind === 'AI_DRAFT' &&
+      aiTurn.status === 'PROPOSAL' &&
+      drawn('Written by AI. Read every line before you confirm.') &&
+      /Review 1\/\d+ · AI draft/.test(simulatorLog.slice(sim.logFrom).join('\n')) &&
+      confirms() === aiConfirmsBefore &&
+      backend.notion.created.length === aiNotionBefore &&
+      groupReplies() === aiRepliesBefore,
+    'first preview page is titled "AI draft" and says "Written by AI. Read every line before you confirm.", with the claims the draft rests on, no confirm request, no write',
+  );
+  await press('down', 800);
+  await shot('28-ai-preview-reply');
+  record(
+    'AI draft: the reply page shows the drafted text and its attribution',
+    drawn(AI_REPLY_TEXT) && drawn('Sent by the agsemo bot on approval of'),
+    'second preview page: the text the fake model wrote, then the attribution line the server adds',
+  );
+  const aiLast = await toLastPage();
+  record('AI draft: the task page shows the drafted title', drawn(`Task: ${AI_TASK_NAME}`) && aiLast >= 2, `last page (${aiLast + 1}): the task title from the draft`);
+
+  at = await mark();
+  await sleep(600);
+  await press('long_press', 900);
+  await waitLine(/screen receipt/, at, 20_000);
+  await press('long_press_release', 300);
+  await waitFor('AI draft receipt', async () => {
+    await sleep(1200);
+    return backend.receiptOutcome() === 'SUCCEEDED' && groupReplies() > aiRepliesBefore ? true : undefined;
+  }, 30_000);
+  await sleep(2500);
+  await shot('29-ai-receipt');
+  const lastReply = backend.telegram.sentMessages().filter((m) => m.chat_id === GROUP.chatId).pop();
+  const notionPage = backend.notion.created[backend.notion.created.length - 1];
+  record(
+    'AI draft: one long press writes exactly one Notion page and one Telegram reply',
+    confirms() === aiConfirmsBefore + 1 &&
+      backend.notion.created.length === aiNotionBefore + 1 &&
+      groupReplies() === aiRepliesBefore + 1 &&
+      JSON.stringify(notionPage).includes(AI_TASK_NAME) &&
+      typeof lastReply?.text === 'string' &&
+      lastReply.text.startsWith(AI_REPLY_TEXT) &&
+      backend.claude.calls.length === modelCallsBefore + 1,
+    `confirm requests: ${confirms() - aiConfirmsBefore}, Notion pages: ${backend.notion.created.length - aiNotionBefore}, Telegram group replies: ${groupReplies() - aiRepliesBefore}, model calls: ${backend.claude.calls.length - modelCallsBefore}`,
+  );
+  record('AI draft: receipt SUCCEEDED', backend.receiptOutcome() === 'SUCCEEDED' && drawn('Notion: created') && drawn('Telegram: sent'), 'receipt shows "Notion: created" and "Telegram: sent"');
   await closeSim();
 
   const t0 = backend.seen[0]?.at ?? 0;

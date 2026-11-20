@@ -119,7 +119,12 @@ provider in the issue. Terms change, so the date matters.
   retention. Retained data is not used for training without express permission. Zero data retention is an arrangement
   for eligible features, arranged with the account contact; flagged content can be kept up to 2 years regardless. The
   page notes that JSON schemas used for structured outputs are cached separately from message content, so no private
-  data belongs in the schema (the planner draft schema holds none).
+  data belongs in the schema (the planner draft schema holds none). Read again on 2026-11-21: the
+  [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) (section B) say customer content from the
+  services is not used to train models, and the privacy center article
+  [How long do you store my organization's data?](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+  says API inputs and outputs are deleted on the backend within 30 days, with exceptions for content flagged under the
+  Usage Policy (up to 2 years) and for explicit feedback.
 - OpenAI ([API data controls](https://developers.openai.com/api/docs/guides/your-data)), as of 2026-11-20. Abuse
   monitoring logs are kept up to 30 days by default; the audio transcription endpoints are shown without that
   retention. API data is not used for training unless the organization opts in. Zero data retention needs approval
@@ -128,7 +133,12 @@ provider in the issue. Terms change, so the date matters.
   2026-11-20. Routing is per request: `data_collection: "deny"` (used by the script) limits routing to providers that
   do not collect data, `zdr: true` limits it to zero-retention endpoints. The default is `allow`, and some upstream
   providers may keep or train on prompts. The page says its policy tags are a best understanding, not each provider's
-  own statement, and it did not state how long OpenRouter itself keeps prompts, so the owner should check that.
+  own statement, and it did not state how long OpenRouter itself keeps prompts, so the owner should check that. Read
+  again on 2026-11-21: the [privacy policy](https://openrouter.ai/privacy) (updated 2026-08-31) says OpenRouter does
+  not use inputs or outputs for model training and does not keep audio, image or video files beyond routing, except
+  for abuse, security, billing or legal reasons; upstream providers may keep or train on data unless routing is
+  limited as above. The [zero data retention guide](https://openrouter.ai/docs/guides/features/zdr) announced
+  screening of all traffic, including zero-retention traffic, for child-safety abuse from 2026-10-27.
 
 Not verified by the script or by this summary: the retention actually applied to the owner's account or project.
 

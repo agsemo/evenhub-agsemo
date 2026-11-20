@@ -1,5 +1,8 @@
 # Hosting runbook
 
+Part of the [agsemo repository](../README.md). Nothing in this runbook has been run against a real host yet (the live
+checks are `NOT_RUN` in [docs/P0-PROTOCOL.md](../docs/P0-PROTOCOL.md)).
+
 One VPS, one Node process (API and worker), Caddy in front with automatic TLS, one persistent volume for the SQLite
 file, one DNS name for the API. This runbook covers issue #4 (HOST-PREP) and lists what HOST-LIVE adds later.
 

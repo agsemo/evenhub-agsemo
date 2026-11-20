@@ -1,6 +1,8 @@
 # agsemo G2 client
 
-Even Hub app for the Even Realities G2 glasses. It is a standalone package, not part of the root workspace.
+Even Hub app for the Even Realities G2 glasses. It is a standalone package, not part of the root workspace. The overview,
+the status table and the setup from a clean machine are in the [repository README](../../README.md); the recorded check
+results are in [docs/P0-PROTOCOL.md](../../docs/P0-PROTOCOL.md).
 
 ```
 npm ci
@@ -76,20 +78,25 @@ AGSEMO_API_BASE=https://api.example.org npm run pack
 
 `npm run smoke` starts a Vite dev server, a stand-in for the pairing endpoint and the simulator, and checks three things on the final app: the startup page is created (S1, `createStartUpPageContainer` returns 0), one text change shows up in a `/api/screenshot/glasses` screenshot (S2), and one input from `/api/input` reaches the app handler (S3). The stand-in refuses the first pairing request, so the glasses show the offline text; it is then switched to answer, one click ("Click: try again") makes the app ask again, and the text changes to the pairing code. S2 compares the two screenshots pixel by pixel, S3 needs the `input click via ...` line of the app and the second pairing request. A double click on that screen must then reach `shutDownPageContainer(1)`. Evidence goes to `.smoke/` (`s2-before-input.png`, `s2-after-input.png`, `smoke-result.json`, the simulator log).
 
-`npm run smoke:ui` starts the real server on a temporary SQLite file with a fake Telegram Bot API and a fake Notion API, a Vite dev server and the simulator, then drives the glasses through the simulator automation API. A small proxy between the app and the server counts requests, so "no write before the confirm gesture" is checked on the wire. It needs the root dependencies (`npm ci` in the repository root) and free ports, and it stops everything it starts. Screenshots of every screen are written to `.smoke/ui-*.png`, the console and request log to `.smoke/ui-console.txt` and `.smoke/ui-requests.txt`, and the result to `.smoke/ui-result.json`. No live service is involved, the microphone is never opened and all data is synthetic.
+`npm run smoke:ui` starts the real server on a temporary SQLite file with a fake Telegram Bot API, a fake Notion API and a fake Claude Messages API (the real planner and the real Claude adapter talk to it, configured through `PLANNER_PROVIDER`, `PLANNER_API_KEY` and `PLANNER_API_BASE_URL`), a Vite dev server and the simulator, then drives the glasses through the simulator automation API. A small proxy between the app and the server counts requests, so "no write before the confirm gesture" is checked on the wire. It needs the root dependencies (`npm ci` in the repository root) and free ports, and it stops everything it starts. Screenshots of every screen are written to `.smoke/ui-*.png`, the console and request log to `.smoke/ui-console.txt` and `.smoke/ui-requests.txt`, and the result to `.smoke/ui-result.json`. No live service is involved, the microphone is never opened and all data is synthetic.
+
+Two features of the loop have their own checks in the run. **Due date question:** a request that says "before the end of the week" cannot become one date, so the server answers `NEEDS_CLARIFICATION` for the due field and the app shows the `due_choice` screen. The run checks that the question appears and nothing is written, that a long press neither answers nor writes, that a double click goes back and sends nothing, that a click answers "no due date" (the same request is sent again with `noDueDate` true) and opens a preview whose last page says `No due date will be set`, and that nothing is written before the confirm gesture. **AI draft:** the reply list shows an "AI draft" row first only when the server reports that drafting is available. The run checks that the row is first, picks it, checks that the fake model was asked exactly once, that the preview opens with the AI note ("Written by AI. Read every line before you confirm.") and the claims, that the reply page shows the drafted text with its attribution, and that one long press on the last page writes exactly one Notion page and one Telegram reply and ends in a `SUCCEEDED` receipt. All 31 checks pass in one run on the build in this repository; the result per check is in [docs/P0-PROTOCOL.md](../../docs/P0-PROTOCOL.md) (P0-11).
 
 How the run is built, and why:
 
-- It runs in five short simulator sessions (a new simulator window and page each), about 2 minutes in total. The simulator is a native window with a web view. In earlier single-session runs on a machine where that window was hidden or covered, the page's timers fired about once per second from the start and stopped completely about 80 seconds after load, while the server side was still correct. That matches a web view that is throttled and then suspended because its window is not visible; it did not reproduce on the machine of the final runs, so the cause is inferred, not proven, and the split into short sessions is a workaround for it, not a fix of a known fault. Each session now stays well under a minute, and the script reports the page age and the time since the last request if a wait ever times out.
+- It runs in six short simulator sessions (a new simulator window and page each), about 3 minutes in total. The simulator is a native window with a web view. In earlier single-session runs on a machine where that window was hidden or covered, the page's timers fired about once per second from the start and stopped completely about 80 seconds after load, while the server side was still correct. That matches a web view that is throttled and then suspended because its window is not visible; it did not reproduce on the machine of the final runs, so the cause is inferred, not proven, and the split into short sessions is a workaround for it, not a fix of a known fault. Each session now stays well under a minute, and the script reports the page age and the time since the last request if a wait ever times out.
 - The simulator keeps no stored values between runs, so every new session starts unpaired and pairs again through the fake bot chat; the inbox, the items and a waiting draft come back from the server. Because of that, these runs do not exercise restoring a stored token or an in-progress draft on start; that is covered by unit tests with in-memory fakes. The check "new session never confirms a waiting draft" shows that a fresh session does not confirm a draft that is waiting on the server.
 - The server runs on a clock the script moves forward by 121 seconds, so the 120 second draft expiry does not need a real two minute wait. The server expires the draft on its own and the glasses only show what it answers; the check still asserts that nothing is written.
 - The Telegram client of the server has a 3 second timeout instead of 10 seconds (the 10 second production default and a real 120 second wait are therefore not run on the simulator), so a Bot API call that never answers ends `UNKNOWN` quickly. The outcome mapping is the same, and the check asserts that the reply was attempted once and not retried.
 - A Telegram handoff stores no due date, so the script sets a synthetic due date on one stored item. The card and the preview of that item then show an absolute date with its zone (`DEFAULT_TIMEZONE` of the local server is `Europe/Berlin`).
 - The long-reply screens use a display fixture: the proxy lengthens the Telegram text the glasses receive, and the server draft is not touched and is rejected.
+- The server is configured with the fake planner for the whole run, so it reports AI drafting as available for every item. In sessions 1 to 5 the proxy removes that flag from the item answer (a display fixture), so the reply list there is the plain list of four templates and the template checks run unchanged; the check "reply list without AI drafting offers the templates only" asserts that list. That a server without a planner really omits the flag is shown by the server test "without a planner the item says so and an AI draft points to the templates" in `tests/e2e/ai-draft.test.ts`, not by this script. In session 6 the proxy leaves the answer alone, and the "AI draft" row comes from the server.
+- The fake model answers with one scripted, valid draft that names the reply target the server issued for that item and its one evidence snippet. Nothing leaves the machine: the planner key is a made-up value, the base URL is a local port, and the run asserts that the fake received exactly one request.
+- The item for the AI draft arrives as a sixth handoff just before session 6, so the inbox counts of the earlier sessions stay as they were.
 
 ## Screens
 
-Simulator screenshots of the final build, produced by `npm run smoke:ui -- --docs`. They show synthetic data only; the pairing code is a short-lived code of a local run.
+Simulator screenshots of the final build, produced by `npm run smoke:ui -- --docs` in a run where all 31 checks passed. They show synthetic data only; the pairing code is a short-lived code of a local run.
 
 | Screen | Screenshot |
 |---|---|
@@ -101,17 +108,22 @@ Simulator screenshots of the final build, produced by `npm run smoke:ui -- --doc
 | Detail card with an absolute due date | [ui-06-detail.png](docs/screens/ui-06-detail.png) |
 | Detail card, related Notion tasks | [ui-07-detail-related-tasks.png](docs/screens/ui-07-detail-related-tasks.png) |
 | Detail card, evidence | [ui-09-detail-evidence.png](docs/screens/ui-09-detail-evidence.png) |
-| Reply template list | [ui-10-templates.png](docs/screens/ui-10-templates.png) |
+| Reply template list (the server offers no AI drafting) | [ui-10-templates.png](docs/screens/ui-10-templates.png) |
 | Preview, page 1 (target and reply text) | [ui-11-preview-1.png](docs/screens/ui-11-preview-1.png) |
 | Preview, last page (task title, absolute due date with timezone, confirm hint) | [ui-12-preview-last-due.png](docs/screens/ui-12-preview-last-due.png) |
 | Receipt SUCCEEDED | [ui-13-receipt-succeeded.png](docs/screens/ui-13-receipt-succeeded.png) |
 | Detail card of a long request (also shown again after the reject) | [ui-14-detail-long-request.png](docs/screens/ui-14-detail-long-request.png) |
-| Long preview, pages 1, 2 and the last one with the confirm hint | [ui-15](docs/screens/ui-15-preview-long-1.png), [ui-16](docs/screens/ui-16-preview-long-2.png), [ui-17](docs/screens/ui-17-preview-long-last.png) |
+| Due date question (`due_choice`: "Click: no due date", "Double click: back") | [ui-25-due-question.png](docs/screens/ui-25-due-question.png) |
+| Long preview after the answer "no due date": pages 1, 2 and the last one (`No due date will be set`, confirm hint) | [ui-15](docs/screens/ui-15-preview-long-1.png), [ui-16](docs/screens/ui-16-preview-long-2.png), [ui-17](docs/screens/ui-17-preview-long-last.png) |
 | Receipt PARTIAL (`Notion: created`, `Telegram: failed`) | [ui-19-receipt-partial.png](docs/screens/ui-19-receipt-partial.png) |
 | Receipt UNKNOWN (`Telegram result unknown. Do not retry yet.`) | [ui-20-receipt-unknown.png](docs/screens/ui-20-receipt-unknown.png) |
 | Detail card with a waiting draft (new session) | [ui-22-detail-waiting-draft.png](docs/screens/ui-22-detail-waiting-draft.png) |
 | Expiry notice | [ui-23-notice-expired.png](docs/screens/ui-23-notice-expired.png) |
 | Root before the exit | [ui-24-root.png](docs/screens/ui-24-root.png) |
+| Reply list with the "AI draft" row first | [ui-26-reply-list-ai.png](docs/screens/ui-26-reply-list-ai.png) |
+| AI draft preview, page 1 (the AI note and the claims) | [ui-27-ai-preview.png](docs/screens/ui-27-ai-preview.png) |
+| AI draft preview, page 2 (target, drafted reply text and attribution) | [ui-28-ai-preview-reply.png](docs/screens/ui-28-ai-preview-reply.png) |
+| Receipt SUCCEEDED after the AI draft | [ui-29-ai-receipt.png](docs/screens/ui-29-ai-receipt.png) |
 
 `npm run smoke` (S2) on the final build: [smoke-s2-before-input.png](docs/screens/smoke-s2-before-input.png) shows the offline pairing screen, [smoke-s2-after-input.png](docs/screens/smoke-s2-after-input.png) the same screen after one click through `/api/input` (the code there comes from the stand-in pairing endpoint).
 
