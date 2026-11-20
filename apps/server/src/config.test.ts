@@ -111,3 +111,69 @@ test('endpoints that receive secrets must use https, or http only on a loopback 
     (error: unknown) => error instanceof ConfigError && error.problems.length === 2,
   );
 });
+
+test('#25 planner defaults: no provider, the demo quota of 30 turns a day, a 25 second budget', () => {
+  const config = loadConfig({});
+  assert.equal(config.planner.provider, 'none');
+  assert.equal(config.planner.model, null);
+  assert.equal(config.planner.dailyTurns, 30);
+  assert.equal(config.planner.timeoutMs, 25_000);
+  assert.equal(config.planner.backup.provider, 'none');
+  assert.equal(config.stt.model, null);
+  assert.equal(config.stt.timeoutMs, 12_000);
+});
+
+test('#25 the planner, its backup and the quota are read from the environment', () => {
+  const config = loadConfig({
+    PLANNER_PROVIDER: 'anthropic',
+    PLANNER_API_KEY: 'planner_fake_key_1',
+    PLANNER_API_BASE_URL: 'http://127.0.0.1:9100',
+    PLANNER_MODEL: 'claude-test-model',
+    PLANNER_TIMEOUT_MS: '9000',
+    PLANNER_DAILY_TURNS: '12',
+    PLANNER_BACKUP_PROVIDER: 'openrouter',
+    PLANNER_BACKUP_API_KEY: 'backup_fake_key_1',
+    PLANNER_BACKUP_API_BASE_URL: 'http://127.0.0.1:9101',
+    PLANNER_BACKUP_MODEL: 'vendor/backup-model',
+  });
+  assert.equal(config.planner.provider, 'anthropic');
+  assert.equal(config.planner.model, 'claude-test-model');
+  assert.equal(config.planner.timeoutMs, 9000);
+  assert.equal(config.planner.dailyTurns, 12);
+  assert.deepEqual(config.planner.backup, {
+    provider: 'openrouter',
+    apiKey: 'backup_fake_key_1',
+    apiBaseUrl: 'http://127.0.0.1:9101',
+    model: 'vendor/backup-model',
+  });
+});
+
+test('#25 planner configuration problems are all reported and never echo a key', () => {
+  const cases: [Record<string, string>, string][] = [
+    [{ PLANNER_PROVIDER: 'openrouter', PLANNER_API_KEY: 'planner_fake_key_1' }, 'PLANNER_MODEL'],
+    [{ PLANNER_PROVIDER: 'anthropic' }, 'PLANNER_API_KEY'],
+    [{ PLANNER_BACKUP_PROVIDER: 'anthropic', PLANNER_BACKUP_API_KEY: 'backup_fake_key_1' }, 'PLANNER_BACKUP_PROVIDER needs PLANNER_PROVIDER'],
+    [{ PLANNER_PROVIDER: 'anthropic', PLANNER_API_KEY: 'planner_fake_key_1', PLANNER_BACKUP_PROVIDER: 'anthropic' }, 'PLANNER_BACKUP_API_KEY'],
+    [{ PLANNER_PROVIDER: 'anthropic', PLANNER_API_KEY: 'planner_fake_key_1', PLANNER_BACKUP_PROVIDER: 'openrouter', PLANNER_BACKUP_API_KEY: 'backup_fake_key_1' }, 'PLANNER_BACKUP_MODEL'],
+    [{ PLANNER_DAILY_TURNS: '0' }, 'PLANNER_DAILY_TURNS'],
+    [{ PLANNER_TIMEOUT_MS: '10' }, 'PLANNER_TIMEOUT_MS'],
+    [{ PLANNER_PROVIDER: 'gpt' }, 'PLANNER_PROVIDER'],
+    [{ PLANNER_PROVIDER: 'anthropic', PLANNER_API_KEY: 'planner_fake_key_1', PLANNER_API_BASE_URL: 'http://api.example.test' }, 'PLANNER_API_BASE_URL'],
+    [{ PLANNER_BACKUP_API_BASE_URL: 'http://backup.example.test' }, 'PLANNER_BACKUP_API_BASE_URL'],
+    [{ STT_MODEL: 'fake-transcribe' }, 'STT_API_KEY'],
+  ];
+  for (const [env, expected] of cases) {
+    assert.throws(
+      () => loadConfig(env),
+      (error: unknown) => {
+        assert.ok(error instanceof ConfigError);
+        assert.ok(error.message.includes(expected), `${expected} missing from: ${error.message}`);
+        assert.ok(!/fake_key/.test(error.message));
+        return true;
+      },
+    );
+  }
+  // A self-hosted speech server needs no key, and the hosted one needs one.
+  assert.equal(loadConfig({ STT_MODEL: 'fake-transcribe', STT_API_BASE_URL: 'http://127.0.0.1:9200' }).stt.apiKey, null);
+  assert.equal(loadConfig({ STT_MODEL: 'fake-transcribe', STT_API_KEY: 'stt_fake_key_1' }).stt.model, 'fake-transcribe');
+});

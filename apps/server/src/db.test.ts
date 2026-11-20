@@ -16,6 +16,7 @@ const MIGRATION_FILES = readdirSync(new URL('./migrations/', import.meta.url))
 // pairing_failures backs the pairing brute-force limits, audio_buffers is the one-hour audio holding area
 // (the server does not write to it today) and schema_migrations tracks applied files.
 const TABLES = [
+  'ai_turn_usage',
   'audio_buffers',
   'consents',
   'inbox_updates',

@@ -16,9 +16,15 @@
     "check:providers": "node --env-file-if-exists=.env scripts/check-providers.ts",
     "demo:local": "node scripts/demo-local.ts",
     "setup:notion": "node --env-file-if-exists=.env scripts/setup-notion.ts",
-    "smoke:notion": "node --env-file-if-exists=.env scripts/smoke-notion.ts"
+    "smoke:notion": "node --env-file-if-exists=.env scripts/smoke-notion.ts",
+    "setup:telegram": "node --env-file-if-exists=.env scripts/setup-telegram.ts",
+    "check:host": "node --env-file-if-exists=.env scripts/check-host.ts",
+    "scan:logs": "node scripts/scan-logs.ts",
+    "report:p0-04": "node --env-file-if-exists=.env scripts/p0-04-report.ts",
+    "scan:history": "node scripts/scan-history.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.12.0",
     "ajv": "8.20.0"
   },
   "devDependencies": {

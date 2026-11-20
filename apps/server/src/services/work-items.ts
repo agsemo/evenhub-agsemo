@@ -14,11 +14,13 @@ import type {
   TargetDto,
 } from '../../../../contracts/api.types.ts';
 import { canonicalize } from '../../../../src/agsemo/core/canonical.ts';
+import { itemDueFromResolution, resolveDue } from '../../../../src/agsemo/core/due.ts';
+import type { DueClarificationReason, ItemDue } from '../../../../src/agsemo/core/due.ts';
 import { ApiError } from '../../../../src/agsemo/core/errors.ts';
 import { newId, sha256Hex } from '../../../../src/agsemo/core/ids.ts';
 import { clipCodePoints, isKnownTimezone, normalizeText, singleLine } from '../../../../src/agsemo/core/proposal.ts';
 import type { NotionReadResult } from '../../../../src/agsemo/core/ports.ts';
-import { listReplyTemplates, NOTION_CONTEXT_LIMIT, renderTemplate } from '../../../../src/agsemo/packs/work/index.ts';
+import { describeItemDue, listReplyTemplates, NOTION_CONTEXT_LIMIT, renderTemplate } from '../../../../src/agsemo/packs/work/index.ts';
 import { transaction } from '../db.ts';
 import type { Db } from '../db.ts';
 import type { AuthContext, CreateWorkItemInput, WorkItemDeps, WorkItemService } from './index.ts';
@@ -80,11 +82,22 @@ interface StoredSnippet {
   revision: number;
 }
 
+/** How the due date of an item was decided. The instant itself lives in the due_at column. */
+interface StoredDue {
+  status: 'NONE' | 'SET' | 'NEEDS_CLARIFICATION';
+  /** Zone the request text was read in. */
+  timezone: string;
+  reason?: DueClarificationReason;
+  /** True when the date came from the request text, so an edit of the text decides it again. */
+  extracted: boolean;
+}
+
 interface StoredEvidence {
   v: 1;
   sourceLabel: string;
   sourceUrl: string | null;
   snippets: StoredSnippet[];
+  due?: StoredDue;
 }
 
 /** A work item with its stored JSON columns parsed. Content is empty after retention purged it. */
@@ -96,6 +109,7 @@ export interface WorkItemRecord {
   snippets: StoredSnippet[];
   targets: ResolvedTarget[];
   sourceRef: SourceRef;
+  due: ItemDue;
 }
 
 function parseJson<T>(json: string | null, fallback: T): T {
@@ -107,9 +121,20 @@ function parseJson<T>(json: string | null, fallback: T): T {
   }
 }
 
+/** The due state of a row. A row without a stored decision is read from its due_at column. */
+function dueOf(row: WorkItemRow, stored: StoredEvidence | null): ItemDue {
+  const due = stored?.due;
+  if (due?.status === 'NEEDS_CLARIFICATION') {
+    return { status: 'NEEDS_CLARIFICATION', reason: due.reason ?? 'AMBIGUOUS_TIME', timezone: due.timezone };
+  }
+  if (row.due_at !== null) return { status: 'SET', at: row.due_at, timezone: due?.timezone ?? 'UTC' };
+  return { status: 'NONE' };
+}
+
 function toRecord(row: WorkItemRow): WorkItemRecord {
   const stored = parseJson<StoredEvidence | null>(row.evidence_json, null);
   return {
+    due: dueOf(row, stored),
     row,
     summary: row.summary ?? '',
     sourceLabel: stored?.sourceLabel ?? '',
@@ -231,19 +256,43 @@ function summarize(text: string): string {
 
 export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
   const { db, clock, logger, config, notionContext, directory } = deps;
+  const aiDraft = deps.aiDraft === true;
 
   function ownerTimezone(ownerId: string): string {
     const zone = directory.get(ownerId)?.timezone;
     return zone !== undefined && isKnownTimezone(zone) ? zone : config.defaultTimezone;
   }
 
+  /** Reads the request text for a due date. Only time expressions are taken from it. */
+  function decideDue(ownerId: string, text: string, eventAt: string): { due: ItemDue; stored: StoredDue } {
+    const timezone = ownerTimezone(ownerId);
+    const resolution = resolveDue({
+      text,
+      eventAt,
+      timezone,
+      defaultTimezone: config.defaultTimezone,
+      now: clock.now(),
+    });
+    const due = itemDueFromResolution(resolution, timezone);
+    const stored: StoredDue = {
+      status: due.status,
+      timezone: resolution.kind === 'absolute' ? resolution.timezone : timezone,
+      ...(resolution.kind === 'needs_clarification' ? { reason: resolution.reason } : {}),
+      extracted: true,
+    };
+    return { due, stored };
+  }
+
   function toWorkItem(row: WorkItemRow): WorkItem {
+    const due = dueOf(row, parseJson<StoredEvidence | null>(row.evidence_json, null));
     return {
       id: row.id,
       ownerId: row.owner_id,
       sourceRefs: [{ source: row.source, externalId: row.source_external_id, revision: row.source_revision }],
       summary: row.summary ?? '',
       dueAt: row.due_at,
+      dueTimezone: due.status === 'NONE' ? null : due.timezone,
+      dueStatus: due.status,
       status: row.status,
       createdAt: row.created_at,
     };
@@ -257,6 +306,8 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
       sourceLabel: record.sourceLabel,
       dueAt: record.row.due_at,
       timezone,
+      dueStatus: record.due.status,
+      dueLabel: describeItemDue(record.due, timezone),
       receivedAt: record.row.created_at,
       status: record.row.status === 'OPEN' && isHandled(db, record.row.id) ? 'CLOSED' : record.row.status,
       activeProposalId: active?.id ?? null,
@@ -367,6 +418,18 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
       const nowIso = now.toISOString();
       const expiresAt = new Date(now.getTime() + config.retention.textHours * 3_600_000).toISOString();
       const text = normalizeText(event.text).trim();
+      // An explicit due wins. Otherwise the request text is read for a time expression when the caller asks.
+      let dueAt: string | null = input.dueAt;
+      let storedDue: StoredDue;
+      if (input.dueAt !== null) {
+        storedDue = { status: 'SET', timezone: ownerTimezone(input.ownerId), extracted: false };
+      } else if (input.extractDue === true) {
+        const decided = decideDue(input.ownerId, text, event.occurredAt);
+        dueAt = decided.due.status === 'SET' ? decided.due.at : null;
+        storedDue = decided.stored;
+      } else {
+        storedDue = { status: 'NONE', timezone: ownerTimezone(input.ownerId), extracted: false };
+      }
       const evidence: StoredEvidence = {
         v: 1,
         sourceLabel: clipCodePoints(singleLine(event.sourceLabel), 120) || 'Telegram',
@@ -380,6 +443,7 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
             revision: event.revision,
           },
         ],
+        due: storedDue,
       };
 
       return transaction(db, () => {
@@ -404,7 +468,7 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
             summarize(text),
             JSON.stringify(evidence),
             JSON.stringify(targets),
-            input.dueAt,
+            dueAt,
             nowIso,
             nowIso,
             expiresAt,
@@ -423,9 +487,17 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
         const nowIso = clock.now().toISOString();
         const rows = db
           .prepare(
-            `SELECT id, source_revision, status, evidence_json FROM work_items WHERE source = 'telegram' AND source_external_id = ?`,
+            `SELECT id, owner_id, source_revision, status, evidence_json, due_at FROM work_items
+             WHERE source = 'telegram' AND source_external_id = ?`,
           )
-          .all(externalId) as { id: string; source_revision: number; status: WorkItemStatus; evidence_json: string | null }[];
+          .all(externalId) as {
+          id: string;
+          owner_id: string;
+          source_revision: number;
+          status: WorkItemStatus;
+          evidence_json: string | null;
+          due_at: string | null;
+        }[];
         let invalidated = 0;
         for (const row of rows) {
           if (revision === null) {
@@ -438,6 +510,7 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
             // The new text, when given, replaces the summary and the evidence together with the bump.
             let summary: string | null = null;
             let evidenceJson: string | null = row.evidence_json;
+            let dueAt: string | null = row.due_at;
             const stored = parseJson<StoredEvidence | null>(row.evidence_json, null);
             const first = stored?.snippets?.[0];
             if (text !== undefined && stored !== null && first !== undefined) {
@@ -445,16 +518,34 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
               summary = summarize(clean);
               const label = authorLabel === undefined ? first.authorLabel : clipCodePoints(singleLine(authorLabel), 80) || first.authorLabel;
               const snippet: StoredSnippet = { ...first, authorLabel: label, text: clipCodePoints(clean, EVIDENCE_TEXT_MAX), revision };
-              evidenceJson = JSON.stringify({ ...stored, snippets: [snippet, ...stored.snippets.slice(1)] });
+              let due = stored.due;
+              if (due?.extracted === true) {
+                // The date came from the old text, so the new text decides it again, from the same message time.
+                const decided = decideDue(row.owner_id, clean, first.at);
+                dueAt = decided.due.status === 'SET' ? decided.due.at : null;
+                due = decided.stored;
+              }
+              evidenceJson = JSON.stringify({
+                ...stored,
+                snippets: [snippet, ...stored.snippets.slice(1)],
+                ...(due === undefined ? {} : { due }),
+              });
             } else if (stored !== null && first !== undefined) {
               // No replacement text: the superseded text must not stay stored. The snippet keeps its old
               // revision, so the item stays withheld until an edit supplies the text again.
-              evidenceJson = JSON.stringify({ ...stored, snippets: [{ ...first, text: '' }, ...stored.snippets.slice(1)] });
+              const due: StoredDue | undefined =
+                stored.due?.extracted === true ? { status: 'NONE', timezone: stored.due.timezone, extracted: true } : stored.due;
+              if (stored.due?.extracted === true) dueAt = null;
+              evidenceJson = JSON.stringify({
+                ...stored,
+                snippets: [{ ...first, text: '' }, ...stored.snippets.slice(1)],
+                ...(due === undefined ? {} : { due }),
+              });
             }
             db.prepare(
-              `UPDATE work_items SET source_revision = ?, summary = ?, evidence_json = ?,
+              `UPDATE work_items SET source_revision = ?, summary = ?, evidence_json = ?, due_at = ?,
                  version = version + 1, updated_at = ? WHERE id = ?`,
-            ).run(revision, summary, evidenceJson, nowIso, row.id);
+            ).run(revision, summary, evidenceJson, dueAt, nowIso, row.id);
           } else {
             continue;
           }
@@ -515,6 +606,7 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
           activeStamp(current.row.id, nowIso),
           context.status,
           context.tasks.map((task) => [task.id, task.title, task.status, task.dueAt]),
+          aiDraft,
         ]),
       ).slice(0, 16);
       return {
@@ -530,6 +622,7 @@ export function createWorkItemService(deps: WorkItemDeps): WorkItemService {
           replyText: template.replyText,
           taskTitle: template.taskTitle,
         })),
+        ...(aiDraft ? { aiDraft: true } : {}),
       };
     },
   };

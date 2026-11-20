@@ -554,6 +554,7 @@ test('the due line of the preview is built by the server', async () => {
 
 test('an explicit due inside the repeated daylight-saving hour keeps its instant', async () => {
   const flow = createFlow();
+  flow.clock.set('2026-10-24T12:00:00.000Z');
   const owner = flow.addUser({ timezone: 'Europe/Berlin' });
   const item = flow.addItem(owner, { dueAt: '2026-10-25T01:30:00.000Z' });
   const task = (await draft(flow, owner, item.id)).steps[0]!;

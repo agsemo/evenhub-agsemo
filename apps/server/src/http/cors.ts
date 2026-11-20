@@ -4,6 +4,8 @@ const ALLOWED_METHODS = 'GET, POST, DELETE, OPTIONS';
 const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
 const EXPOSED_HEADERS = 'ETag, X-Request-Id';
 const MAX_AGE_SECONDS = '600';
+/** Longest origin value that is logged. A real origin is far shorter; the cap bounds what a hostile client can write. */
+export const MAX_LOGGED_ORIGIN_LENGTH = 120;
 
 export interface Cors {
   /** True for an OPTIONS request that carries Origin and Access-Control-Request-Method. */
@@ -12,6 +14,17 @@ export interface Cors {
   apply(req: IncomingMessage, res: ServerResponse): void;
   /** Answers a preflight. Returns false and sends nothing when the origin is not allowed. */
   preflight(req: IncomingMessage, res: ServerResponse): boolean;
+  /**
+   * The Origin header of a request that carries one that is not on the allowlist, capped in length and cleaned of
+   * control characters so it is safe to log. Null when there is no Origin header or the origin is allowed.
+   * An origin is not a secret: the owner reads it from the log to fill ALLOWLISTED_ORIGINS.
+   */
+  refusedOrigin(req: IncomingMessage): string | null;
+}
+
+function loggableOrigin(value: string): string {
+  const cleaned = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
+  return cleaned.length > MAX_LOGGED_ORIGIN_LENGTH ? `${cleaned.slice(0, MAX_LOGGED_ORIGIN_LENGTH)}...` : cleaned;
 }
 
 /**
@@ -26,6 +39,11 @@ export function createCors(allowedOrigins: readonly string[]): Cors {
   };
 
   return {
+    refusedOrigin(req) {
+      const origin = req.headers.origin;
+      if (typeof origin !== 'string' || allowed.has(origin)) return null;
+      return loggableOrigin(origin);
+    },
     isPreflight(req) {
       return (
         req.method === 'OPTIONS' &&

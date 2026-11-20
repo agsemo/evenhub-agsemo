@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SOFT_LIMIT_MS } from './recording.ts';
-import { pollPlan, previewPageCount, resumeItemId } from './machine.ts';
+import { AI_DRAFT_LABEL, pollPlan, previewPageCount, replyRows, resumeItemId } from './machine.ts';
 import { Driver, NOT_MODIFIED, prop, detail, failed, inbox, inboxItem, okResult, proposal, receipt } from './testkit.ts';
 
 const LONG_REPLY = `${Array.from({ length: 30 }, (_, i) => `Sentence number ${i + 1} of the reply.`).join(' ')}\n\nSent by agsemo, approved by Demo Owner`;
@@ -660,4 +660,246 @@ test('the remembered item survives a confirm in flight and the first inbox answe
   p.input('long_press');
   assert.equal(p.screen().kind, 'confirming');
   assert.equal(resumeItemId(p.state), 'item_1');
+});
+
+// ---------------------------------------------------------------------------
+// AI draft entry (#22 #24)
+// ---------------------------------------------------------------------------
+
+function onTemplates(options: { aiDraft?: boolean } = {}): Driver {
+  const d = new Driver();
+  d.dispatch({ type: 'boot', paired: true, resumeItemId: null, at: 1000 });
+  d.fetched({ kind: 'inbox', version: null }, okResult(inbox()));
+  d.input('click');
+  d.input('click', 0);
+  d.fetched({ kind: 'item', id: 'item_1', version: null }, okResult(detail(options.aiDraft === true ? { aiDraft: true } : {})));
+  d.input('click');
+  return d;
+}
+
+test('#22 the AI draft row leads the reply list only when the server says drafting is available', () => {
+  assert.deepEqual(replyRows(null), []);
+  assert.deepEqual(replyRows(detail()).map((row) => row.kind), ['template', 'template']);
+  assert.deepEqual(replyRows(detail({ aiDraft: false })).map((row) => row.kind), ['template', 'template']);
+  const rows = replyRows(detail({ aiDraft: true }));
+  assert.deepEqual(rows.map((row) => row.kind), ['ai', 'template', 'template']);
+  assert.equal(AI_DRAFT_LABEL, 'AI draft');
+  // The list never grows past what the glasses can show.
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, label: `Reply ${i}`, replyText: 'ok', taskTitle: null }));
+  assert.equal(replyRows(detail({ aiDraft: true, templates: many })).length, 20);
+});
+
+test('#22 a click on the AI draft row asks for an AI draft with no text, then the preview opens', () => {
+  const d = onTemplates({ aiDraft: true });
+  assert.equal(d.screen().kind, 'templates');
+  const effects = d.input('click', 0);
+  assert.deepEqual(effects, [{ type: 'turn', seq: d.state.seq, request: { kind: 'AI_DRAFT', itemId: 'item_1' } }]);
+  assert.equal(prop(d, 'stage'), 'ai_draft');
+  assert.equal(prop(d, 'back'), 'templates');
+  d.dispatch({ type: 'turn_done', seq: d.state.seq, result: okResult({ status: 'PROPOSAL', proposal: proposal() }) });
+  assert.equal(d.screen().kind, 'preview');
+  assert.equal(d.confirmEffects().length, 0, 'an AI draft is never confirmed by the click that asked for it');
+});
+
+test('#22 the template rows keep working behind the AI draft row, with their own index', () => {
+  const d = onTemplates({ aiDraft: true });
+  const effects = d.input('click', 2);
+  assert.deepEqual(effects, [{ type: 'turn', seq: d.state.seq, request: { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'received', targetRef: 'tgt_1' } }]);
+  assert.equal(prop(d, 'stage'), 'draft');
+});
+
+test('#22 without the flag the list is the templates alone and no AI request can be made', () => {
+  const d = onTemplates();
+  const effects = d.input('click', 0);
+  assert.deepEqual(effects[0], { type: 'turn', seq: d.state.seq, request: { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'ack_and_task', targetRef: 'tgt_1' } });
+  assert.equal(d.effects.some((e) => e.type === 'turn' && e.request.kind === 'AI_DRAFT'), false);
+});
+
+test('#25 AC1 a failed draft shows a short notice and the reply list, never a preview', () => {
+  const d = onTemplates({ aiDraft: true });
+  d.input('click', 0);
+  d.dispatch({
+    type: 'turn_done',
+    seq: d.state.seq,
+    result: okResult({ status: 'DRAFT_FAILED', reason: 'INVALID_OUTPUT', message: 'server words', fallback: 'TEMPLATES' }),
+  });
+  assert.equal(d.screen().kind, 'notice');
+  assert.equal(prop(d, 'text'), 'The AI draft did not work. Pick a reply from the list.');
+  assert.equal(prop(d, 'next'), 'templates');
+  assert.equal(d.state.proposal, null);
+  d.input('click');
+  assert.equal(d.screen().kind, 'templates');
+  // The AI row is still there for another try, and a template works at once.
+  assert.deepEqual(replyRows(d.state.detail).map((row) => row.kind), ['ai', 'template', 'template']);
+  const effects = d.input('click', 2);
+  assert.ok(effects[0]!.type === 'turn' && effects[0]!.request.kind === 'TEMPLATE');
+});
+
+test('#25 the daily limit, a timeout and a server error each end on a notice that leads back to the list', () => {
+  const cases: [ReturnType<typeof failed>, RegExp][] = [
+    [failed('RATE_LIMITED', 429), /daily AI limit is used up/],
+    [failed('TIMEOUT', 0), /took too long/],
+    [failed('NETWORK', 0), /took too long/],
+    [failed('PROVIDER_UNAVAILABLE', 502), /did not work/],
+    [failed('INTERNAL', 500), /did not work/],
+  ];
+  for (const [result, text] of cases) {
+    const d = onTemplates({ aiDraft: true });
+    d.input('click', 0);
+    d.dispatch({ type: 'turn_done', seq: d.state.seq, result });
+    assert.equal(d.screen().kind, 'notice');
+    assert.match(String(prop(d, 'text')), text);
+    assert.match(String(prop(d, 'text')), /Pick a reply from the list/);
+    assert.equal(prop(d, 'next'), 'templates');
+    d.input('click');
+    assert.equal(d.screen().kind, 'templates');
+  }
+  // Consent and a vanished item keep their own message and go to the card.
+  for (const code of ['CONSENT_REQUIRED', 'NOT_FOUND']) {
+    const d = onTemplates({ aiDraft: true });
+    d.input('click', 0);
+    d.dispatch({ type: 'turn_done', seq: d.state.seq, result: failed(code, 403) });
+    assert.equal(prop(d, 'next'), 'detail');
+  }
+});
+
+test('#25 a refused token during an AI draft starts pairing again', () => {
+  const d = onTemplates({ aiDraft: true });
+  d.input('click', 0);
+  const effects = d.dispatch({ type: 'turn_done', seq: d.state.seq, result: failed('UNAUTHORIZED', 401) });
+  assert.deepEqual(effects, [{ type: 'clear_token' }, { type: 'create_pairing' }]);
+});
+
+test('#22 cancelling a pending AI draft discards its late answer', () => {
+  const d = onTemplates({ aiDraft: true });
+  const turn = d.input('click', 0)[0]!;
+  assert.ok(turn.type === 'turn');
+  d.input('double_click');
+  assert.equal(d.screen().kind, 'templates');
+  d.dispatch({ type: 'turn_done', seq: turn.seq, result: okResult({ status: 'PROPOSAL', proposal: proposal() }) });
+  assert.equal(d.screen().kind, 'templates', 'the late AI answer did not open a preview');
+});
+
+test('#24 a voice answer that the planner could not draft ends on the same notice', () => {
+  const d = onDetail();
+  d.input('long_press', null, 100_000);
+  const finish = d.input('long_press_release', null, 103_000)[0]!;
+  assert.ok(finish.type === 'finish_recording');
+  d.dispatch({
+    type: 'audio_done',
+    seq: finish.seq,
+    result: okResult({ transcript: 'say yes', result: { status: 'DRAFT_FAILED', reason: 'REFUSED', message: 'x', fallback: 'TEMPLATES' } }),
+  });
+  assert.equal(d.screen().kind, 'notice');
+  assert.match(String(prop(d, 'text')), /Pick a reply from the list/);
+  assert.equal(prop(d, 'next'), 'templates');
+});
+
+test('#25 a question from the server still shows as the question', () => {
+  const d = onTemplates({ aiDraft: true });
+  d.input('click', 0);
+  d.dispatch({ type: 'turn_done', seq: d.state.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: 'What due date should the task have?' }) });
+  assert.equal(prop(d, 'text'), 'What due date should the task have?');
+  assert.equal(prop(d, 'next'), 'detail');
+});
+
+// ---------------------------------------------------------------------------
+// #27 "no due date" is a choice on the glasses
+// ---------------------------------------------------------------------------
+
+const DUE_QUESTION = 'Due: needs clarification. That time has already passed. Confirm "no due date" to add the task without one.';
+
+test('#27 a due question for a template turn asks for the explicit choice, and a click resends the same request with it', () => {
+  const d = onTemplates();
+  const first = d.input('click', 0)[0]!;
+  assert.ok(first.type === 'turn');
+  d.dispatch({ type: 'turn_done', seq: first.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  assert.equal(d.screen().kind, 'due_choice');
+  assert.equal(prop(d, 'text'), DUE_QUESTION);
+  assert.equal(pollPlan(d.state), null);
+  assert.equal(resumeItemId(d.state), 'item_1');
+  assert.equal(d.effects.filter((e) => e.type === 'turn').length, 1, 'nothing was sent again by itself');
+
+  const effects = d.input('click');
+  assert.deepEqual(effects, [
+    { type: 'turn', seq: d.state.seq, request: { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'ack_and_task', targetRef: 'tgt_1', noDueDate: true } },
+  ]);
+  assert.equal(prop(d, 'stage'), 'draft');
+  // The answer is a draft that still has to be confirmed on its own.
+  d.dispatch({ type: 'turn_done', seq: d.state.seq, result: okResult({ status: 'PROPOSAL', proposal: proposal() }) });
+  assert.equal(d.screen().kind, 'preview');
+  assert.equal(d.confirmEffects().length, 0, 'the choice never confirms');
+});
+
+test('#27 leaving the due question sends nothing and goes back to the card', () => {
+  const d = onTemplates();
+  const first = d.input('click', 0)[0]!;
+  assert.ok(first.type === 'turn');
+  d.dispatch({ type: 'turn_done', seq: first.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  const before = d.effects.filter((e) => e.type === 'turn').length;
+  assert.equal(d.input('scroll_down').filter((e) => e.type === 'turn').length, 0, 'a swipe does nothing');
+  assert.equal(d.screen().kind, 'due_choice');
+  d.input('double_click');
+  assert.equal(d.screen().kind, 'detail');
+  assert.equal(d.effects.filter((e) => e.type === 'turn').length, before);
+});
+
+test('#27 an AI draft that needs a due answer is asked again as an AI draft with the choice', () => {
+  const d = onTemplates({ aiDraft: true });
+  const first = d.input('click', 0)[0]!;
+  assert.ok(first.type === 'turn');
+  d.dispatch({ type: 'turn_done', seq: first.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  assert.equal(d.screen().kind, 'due_choice');
+  const effects = d.input('click');
+  assert.deepEqual(effects, [{ type: 'turn', seq: d.state.seq, request: { kind: 'AI_DRAFT', itemId: 'item_1', noDueDate: true } }]);
+  assert.equal(prop(d, 'stage'), 'ai_draft');
+});
+
+test('#27 a question that is not about the due date stays a plain notice, and the choice is never offered twice', () => {
+  const d = onTemplates();
+  const first = d.input('click', 0)[0]!;
+  assert.ok(first.type === 'turn');
+  d.dispatch({ type: 'turn_done', seq: first.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: 'Which chat should receive the reply?' }) });
+  assert.equal(d.screen().kind, 'notice');
+
+  // If the server asks about the due date again after the choice, the person is not looped.
+  const e = onTemplates();
+  const turn = e.input('click', 0)[0]!;
+  assert.ok(turn.type === 'turn');
+  e.dispatch({ type: 'turn_done', seq: turn.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  const again = e.input('click')[0]!;
+  assert.ok(again.type === 'turn');
+  e.dispatch({ type: 'turn_done', seq: again.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  assert.equal(e.screen().kind, 'notice');
+});
+
+test('#27 a voice turn with a due question is answered again as typed text from the transcript, never from audio', () => {
+  const d = onDetail();
+  d.input('long_press', null, 100_000);
+  const finish = d.input('long_press_release', null, 103_000)[0]!;
+  assert.ok(finish.type === 'finish_recording');
+  d.dispatch({
+    type: 'audio_done',
+    seq: finish.seq,
+    result: okResult({ transcript: 'add a task, at 9', result: { status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' } }),
+  });
+  assert.equal(d.screen().kind, 'due_choice');
+  assert.deepEqual(d.input('click'), [{ type: 'turn', seq: d.state.seq, request: { kind: 'TEXT', itemId: 'item_1', text: 'add a task, at 9', noDueDate: true } }]);
+
+  // Without a transcript there is nothing to resend: the question is shown as a notice.
+  const e = onDetail();
+  e.input('long_press', null, 100_000);
+  const done = e.input('long_press_release', null, 103_000)[0]!;
+  assert.ok(done.type === 'finish_recording');
+  e.dispatch({ type: 'audio_done', seq: done.seq, result: okResult({ transcript: null, result: { status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' } }) });
+  assert.equal(e.screen().kind, 'notice');
+});
+
+test('#27 a late answer to a cancelled turn cannot open the due question', () => {
+  const d = onTemplates();
+  const first = d.input('click', 0)[0]!;
+  assert.ok(first.type === 'turn');
+  d.input('double_click');
+  d.dispatch({ type: 'turn_done', seq: first.seq, result: okResult({ status: 'NEEDS_CLARIFICATION', question: DUE_QUESTION, field: 'DUE' }) });
+  assert.notEqual(d.screen().kind, 'due_choice');
 });

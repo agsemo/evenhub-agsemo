@@ -139,3 +139,36 @@ test('requests carry no cookies and are not cached', async () => {
   assert.equal(seen?.credentials, 'omit');
   assert.equal(seen?.cache, 'no-store');
 });
+
+test('#25 a drafted turn waits longer than a template turn: a model is behind it', async () => {
+  const { mock } = await import('node:test');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const signals: AbortSignal[] = [];
+    const slow = (async (_input: string | URL | Request, init?: RequestInit) => {
+      signals.push(init!.signal as AbortSignal);
+      return new Promise<Response>(() => undefined);
+    }) as typeof fetch;
+    const api = createApi({ base: 'https://api.test', fetch: slow, getToken: () => TOKEN });
+    void api.createTurn({ kind: 'TEMPLATE', itemId: 'item_1', templateId: 'received' });
+    void api.createTurn({ kind: 'AI_DRAFT', itemId: 'item_1' });
+    mock.timers.tick(10_001);
+    assert.equal(signals[0]!.aborted, true, 'a template turn gives up after 10 s');
+    assert.equal(signals[1]!.aborted, false, 'an AI draft keeps waiting');
+    mock.timers.tick(25_000);
+    assert.equal(signals[1]!.aborted, true, 'and gives up after 35 s');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('#25 the AI draft request carries the item id and no text', async () => {
+  let sent: unknown;
+  const fake = (async (_input: string | URL | Request, init?: RequestInit) => {
+    sent = JSON.parse(String(init!.body));
+    return new Response(JSON.stringify({ status: 'DRAFT_FAILED', reason: 'UNAVAILABLE', message: 'x', fallback: 'TEMPLATES' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const result = await createApi({ base: 'https://api.test', fetch: fake, getToken: () => TOKEN }).createTurn({ kind: 'AI_DRAFT', itemId: 'item_1' });
+  assert.deepEqual(sent, { kind: 'AI_DRAFT', itemId: 'item_1' });
+  assert.equal(result.ok && !result.notModified && (result.data as { status: string }).status, 'DRAFT_FAILED');
+});

@@ -1,7 +1,11 @@
+import { createAnthropicDraftProvider } from '../../../src/adapters/anthropic/index.ts';
 import { createNotionAdapter } from '../../../src/adapters/notion/index.ts';
+import { createOpenRouterDraftProvider } from '../../../src/adapters/openrouter/index.ts';
 import { createTelegramReplier } from '../../../src/adapters/telegram/index.ts';
+import { createWhisperTranscriber, DEFAULT_STT_BASE_URL } from '../../../src/adapters/whisper/index.ts';
 import type {
   AdapterResult,
+  DraftProvider,
   Logger,
   NotionContextReader,
   NotionSchemaChecker,
@@ -10,6 +14,7 @@ import type {
   TelegramReplier,
   Transcriber,
 } from '../../../src/agsemo/core/ports.ts';
+import { createPlanner } from '../../../src/agsemo/packs/work/index.ts';
 import type { Config } from './config.ts';
 
 export interface Adapters {
@@ -40,9 +45,31 @@ export function disabledAdapters(): Adapters {
   };
 }
 
+const QUIET_LOGGER: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** One model backend from its configuration. Keys and URLs never leave this function except to the provider. */
+function buildDraftProvider(
+  kind: 'anthropic' | 'openrouter',
+  settings: { apiKey: string; apiBaseUrl: string | null; model: string | null },
+): DraftProvider {
+  if (kind === 'anthropic') {
+    return createAnthropicDraftProvider({
+      apiKey: settings.apiKey,
+      ...(settings.apiBaseUrl === null ? {} : { baseURL: settings.apiBaseUrl }),
+      ...(settings.model === null ? {} : { model: settings.model }),
+    });
+  }
+  return createOpenRouterDraftProvider({
+    apiKey: settings.apiKey,
+    model: settings.model ?? '',
+    ...(settings.apiBaseUrl === null ? {} : { baseUrl: settings.apiBaseUrl }),
+  });
+}
+
 /** Real adapters where configuration exists, disabled ones elsewhere. Base URLs come from config. */
 export function buildAdapters(config: Config, overrides: Partial<Adapters> = {}, logger?: Logger): Adapters {
   const adapters = disabledAdapters();
+  const quiet = logger ?? QUIET_LOGGER;
   if (config.telegram.botToken !== null && overrides.telegram === undefined) {
     const botToken = config.telegram.botToken;
     adapters.telegram = createTelegramReplier({
@@ -67,6 +94,32 @@ export function buildAdapters(config: Config, overrides: Partial<Adapters> = {},
     adapters.notion = notion;
     adapters.notionContext = notion;
     adapters.notionSchema = notion;
+  }
+  if (config.planner.provider !== 'none' && config.planner.apiKey !== null && overrides.planner === undefined) {
+    const { backup } = config.planner;
+    adapters.planner = createPlanner({
+      primary: buildDraftProvider(config.planner.provider, {
+        apiKey: config.planner.apiKey,
+        apiBaseUrl: config.planner.apiBaseUrl,
+        model: config.planner.model,
+      }),
+      backup:
+        backup.provider !== 'none' && backup.apiKey !== null
+          ? buildDraftProvider(backup.provider, { apiKey: backup.apiKey, apiBaseUrl: backup.apiBaseUrl, model: backup.model })
+          : null,
+      logger: quiet,
+      timeoutMs: config.planner.timeoutMs,
+      defaultTimezone: config.defaultTimezone,
+    });
+  }
+  if (config.stt.model !== null && overrides.transcriber === undefined) {
+    adapters.transcriber = createWhisperTranscriber({
+      apiBaseUrl: config.stt.apiBaseUrl ?? DEFAULT_STT_BASE_URL,
+      apiKey: config.stt.apiKey ?? undefined,
+      model: config.stt.model,
+      timeoutMs: config.stt.timeoutMs,
+      logger: quiet,
+    });
   }
   return { ...adapters, ...overrides };
 }

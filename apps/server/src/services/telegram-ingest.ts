@@ -262,7 +262,7 @@ export function createTelegramIngestService(deps: TelegramIngestDeps): TelegramI
       label: `${[...label].slice(0, 80 - topicSuffix.length).join('')}${topicSuffix}`,
     };
     setText.run(command.args, rowId);
-    const item = workItems.createFromSource({ ownerId, event, targets: [target], inboxUpdateId: rowId, dueAt: null });
+    const item = workItems.createFromSource({ ownerId, event, targets: [target], inboxUpdateId: rowId, dueAt: null, extractDue: true });
     return handled('handoff', [], item.id);
   }
 

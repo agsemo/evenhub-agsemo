@@ -3,6 +3,12 @@
 One VPS, one Node process (API and worker), Caddy in front with automatic TLS, one persistent volume for the SQLite
 file, one DNS name for the API. This runbook covers issue #4 (HOST-PREP) and lists what HOST-LIVE adds later.
 
+**Fast path.** [live-run.md](live-run.md) is the ordered runbook for the whole live sitting (HOST-PREP, HOST-LIVE and S5,
+Telegram and S6, the live reply, Notion and S7, the P0-04 run and the log scan) with the exact commands and where each
+piece of evidence goes. [provision.sh](provision.sh) does steps 4, 5 and 9 below in one idempotent run on a fresh Ubuntu 24.04
+server (`sudo bash deploy/provision.sh --dry-run <api-host> /var/lib/agsemo` shows what it would do). The manual steps
+stay here as the reference for what the script does.
+
 No provider and no domain are chosen here. Every `<...>` value below is yours to fill in and record. Do not put keys,
 tokens or the contents of `agsemo.env` into the issue, a chat or a backup.
 
@@ -74,7 +80,7 @@ dig +short <api-host>             # must print the server address
 
 ## 4. Caddy
 
-Install Caddy from its official apt repository (Debian, Ubuntu):
+`provision.sh` does this step and step 5. By hand, install Caddy from its official apt repository (Debian, Ubuntu):
 
 ```sh
 sudo apt install --yes debian-keyring debian-archive-keyring apt-transport-https curl
@@ -136,6 +142,9 @@ If the certificate fails: check `dig`, that ports 80 and 443 are open at the pro
 
 ## 7. Reboot check for the volume
 
+`node scripts/check-host.ts marker write --dir /var/lib/agsemo` before the reboot and `marker verify` after it do the
+same check and also prove that a reboot happened (the boot id changed). By hand:
+
 ```sh
 cat /var/lib/agsemo/.volume-marker      # copy this output
 findmnt /var/lib/agsemo
@@ -176,7 +185,9 @@ database file. `PUBLIC_API_BASE` is not a secret.
 
 ## 9. Service user and unit (before HOST-LIVE, not part of HOST-PREP)
 
-Do this once product code is ready to deploy. It is listed here so the unit and the environment file are reviewed early.
+Do this once product code is ready to deploy. `provision.sh` does all of it (including a volume path other than
+`/var/lib/agsemo`, by rewriting the paths in the unit); it is listed here so the unit and the environment file are
+reviewed early.
 
 ```sh
 # Node.js 24 from a source you trust, for example the official tarball from nodejs.org with its checksum verified.
@@ -234,9 +245,22 @@ a time, reload and retry. Keep the unit marked unvalidated until it has run on t
 The unit runs as the unprivileged `agsemo` user, with `Restart=on-failure`, a read-only filesystem except the volume,
 no capabilities and a restricted syscall set. After `systemctl enable`, the service comes back after a reboot by itself.
 
-Telegram webhook registration and the S5 and S6 checks belong to HOST-LIVE. Register the webhook with a secret token
-read from the environment file, not typed into shell history, and never print the response of `getWebhookInfo` into an
-issue without checking it for secrets.
+Telegram webhook registration and the S5 and S6 checks belong to HOST-LIVE. Register the webhook with
+`node --env-file=/etc/agsemo/agsemo.env scripts/setup-telegram.ts`, which reads the token and the secret from the
+environment file (never from arguments, never printed), sets the commands and the webhook with the update types the
+server handles, and checks the result. Never paste the response of `getWebhookInfo` into an issue without checking it for
+secrets.
+
+The exact origin of the G2 WebView is not known in advance. The server logs every request from an origin that is not on
+the allowlist (`http.origin_refused`, with the origin value and whether it was a preflight), so the owner reads it from
+the journal and then sets `ALLOWLISTED_ORIGINS`:
+
+```sh
+sudo journalctl -u agsemo -o cat --no-pager | grep origin_refused | tail -n 3
+```
+
+`node scripts/check-host.ts check --api-base https://<api-host> --origin <that origin>` then verifies the preflight, a
+foreign origin and `/healthz` over the network and prints the evidence block for issue #8.
 
 ## 10. Backups without API keys
 
@@ -273,6 +297,8 @@ Notes:
 | `502` after HOST-LIVE | `systemctl status agsemo`, `ss -ltn`, that Caddy `PORT` equals the application `PORT` |
 | Service refuses to start | `journalctl -u agsemo`; the marker file missing means the volume is not mounted |
 | Client addresses all identical in logs | `TRUST_PROXY=true` missing, or a second proxy in front of Caddy |
+| WebView request blocked, `origin_refused` in the log | `ALLOWLISTED_ORIGINS` does not hold exactly the logged origin (scheme, host and port, no slash, no wildcard). Edit the file, restart, run `scripts/check-host.ts check` |
+| `marker verify` says the marker is missing | The volume is not mounted at that path after the reboot: `findmnt`, `/etc/fstab` |
 | `413` from Caddy | the body is larger than Caddy's `max_size` (21MB). It must be at or above `BODY_LIMIT_BYTES` and `AUDIO_BODY_LIMIT_BYTES`; check both in `agsemo.env` |
 
 ## Provider gate

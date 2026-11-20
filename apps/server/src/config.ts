@@ -6,6 +6,7 @@ import { isSafeApiBaseUrl } from '../../../src/adapters/notion/base-url.ts';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type TelegramMode = 'off' | 'webhook' | 'polling';
+export type PlannerProviderName = 'none' | 'anthropic' | 'openrouter';
 
 export interface Config {
   http: {
@@ -53,15 +54,29 @@ export interface Config {
     project: string | null;
   };
   planner: {
-    provider: 'none' | 'anthropic' | 'openrouter';
+    provider: PlannerProviderName;
     apiKey: string | null;
     apiBaseUrl: string | null;
+    /** Null means the provider's default: claude-opus-5-5 for anthropic. OpenRouter has no default. */
     model: string | null;
+    /** Overall budget of one draft, the corrective call and the backup included, in milliseconds. */
+    timeoutMs: number;
+    /** AI turns one principal may use per UTC day. */
+    dailyTurns: number;
+    /** Used only when the primary fails with a transient or availability error. */
+    backup: {
+      provider: PlannerProviderName;
+      apiKey: string | null;
+      apiBaseUrl: string | null;
+      model: string | null;
+    };
   };
   stt: {
     apiKey: string | null;
     apiBaseUrl: string | null;
     model: string | null;
+    /** Overall budget of one transcription, in milliseconds. */
+    timeoutMs: number;
   };
 }
 
@@ -243,8 +258,28 @@ export function loadConfig(env: Env = process.env): Config {
 
   const plannerProvider = r.oneOf('PLANNER_PROVIDER', ['none', 'anthropic', 'openrouter'] as const, 'none');
   const plannerKey = r.str('PLANNER_API_KEY');
+  const plannerModel = r.str('PLANNER_MODEL');
   if (plannerProvider !== 'none' && plannerKey === null) {
     r.problems.push('PLANNER_API_KEY is required when PLANNER_PROVIDER is not none');
+  }
+  if (plannerProvider === 'openrouter' && plannerModel === null) {
+    r.problems.push('PLANNER_MODEL is required when PLANNER_PROVIDER is openrouter');
+  }
+  const backupProvider = r.oneOf('PLANNER_BACKUP_PROVIDER', ['none', 'anthropic', 'openrouter'] as const, 'none');
+  const backupKey = r.str('PLANNER_BACKUP_API_KEY');
+  const backupModel = r.str('PLANNER_BACKUP_MODEL');
+  if (backupProvider !== 'none') {
+    if (plannerProvider === 'none') r.problems.push('PLANNER_BACKUP_PROVIDER needs PLANNER_PROVIDER: a backup without a primary is never used');
+    if (backupKey === null) r.problems.push('PLANNER_BACKUP_API_KEY is required when PLANNER_BACKUP_PROVIDER is not none');
+    if (backupProvider === 'openrouter' && backupModel === null) {
+      r.problems.push('PLANNER_BACKUP_MODEL is required when PLANNER_BACKUP_PROVIDER is openrouter');
+    }
+  }
+  const sttModel = r.str('STT_MODEL');
+  const sttKey = r.str('STT_API_KEY');
+  const sttBase = r.secureUrl('STT_API_BASE_URL', null);
+  if (sttModel !== null && sttBase === null && sttKey === null) {
+    r.problems.push('STT_API_KEY is required when STT_MODEL is set and STT_API_BASE_URL is empty (the hosted API needs a key)');
   }
 
   const config: Config = {
@@ -293,12 +328,21 @@ export function loadConfig(env: Env = process.env): Config {
       provider: plannerProvider,
       apiKey: plannerKey,
       apiBaseUrl: r.secureUrl('PLANNER_API_BASE_URL', null),
-      model: r.str('PLANNER_MODEL'),
+      model: plannerModel,
+      timeoutMs: r.int('PLANNER_TIMEOUT_MS', 25_000, 2000, 120_000),
+      dailyTurns: r.int('PLANNER_DAILY_TURNS', 30, 1, 500),
+      backup: {
+        provider: backupProvider,
+        apiKey: backupKey,
+        apiBaseUrl: r.secureUrl('PLANNER_BACKUP_API_BASE_URL', null),
+        model: backupModel,
+      },
     },
     stt: {
-      apiKey: r.str('STT_API_KEY'),
-      apiBaseUrl: r.secureUrl('STT_API_BASE_URL', null),
-      model: r.str('STT_MODEL'),
+      apiKey: sttKey,
+      apiBaseUrl: sttBase,
+      model: sttModel,
+      timeoutMs: r.int('STT_TIMEOUT_MS', 12_000, 1000, 60_000),
     },
   };
 

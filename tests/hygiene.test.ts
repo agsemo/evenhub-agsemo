@@ -32,12 +32,15 @@ const TEXT_EXTENSIONS = new Set(['.ts', '.js', '.mjs', '.json', '.md', '.sql', '
 
 /** Shapes of real credentials. Synthetic values used by the tests and fixtures are matched by KNOWN_SYNTHETIC. */
 const SECRET_SHAPES: { name: string; pattern: RegExp }[] = [
-  { name: 'Telegram bot token', pattern: /\b\d{8,10}:[A-Za-z0-9_-]{30,}\b/g },
+  { name: 'Telegram bot token', pattern: /(?<![0-9])\d{8,10}:[A-Za-z0-9_-]{30,}\b/g },
   { name: 'Anthropic key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { name: 'OpenRouter key', pattern: /\bsk-or-v1-[A-Za-z0-9]{20,}/g },
   { name: 'API key', pattern: /\bsk-(?:proj-)?[A-Za-z0-9]{32,}/g },
+  { name: 'API key (project or service account)', pattern: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}/g },
   { name: 'Notion token', pattern: /\b(?:ntn_|secret_)[A-Za-z0-9]{30,}/g },
   { name: 'GitHub token', pattern: /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{30,}/g },
+  { name: 'xAI key', pattern: /\bxai-[A-Za-z0-9]{40,}/g },
+  { name: 'Groq key', pattern: /\bgsk_[A-Za-z0-9]{40,}/g },
   { name: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: 'AWS access key', pattern: /\bAKIA[0-9A-Z]{16}\b/g },
   { name: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },

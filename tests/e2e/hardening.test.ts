@@ -143,6 +143,7 @@ test('a consenting user who is not on the owner list pairs, but never owns the g
 // Every table the schema has, and how /forget and the retention job treat it. A table that is not listed
 // here fails the first assertion below, so a new table cannot appear without someone deciding this.
 const COVERAGE: Record<string, string> = {
+  ai_turn_usage: 'holds a principal id, a day and a count only: removed with the principal, pruned after seven days',
   audio_buffers: 'deleted by /forget for the owner, and by retention after the audio window',
   consents: 'revoked by /forget, the revoked row is deleted by retention',
   inbox_updates: '/forget clears text and every id of the user, retention clears text and deletes old rows',

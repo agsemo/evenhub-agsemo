@@ -5,7 +5,7 @@
 // is paginated by UTF-8 byte size and estimated lines, so nothing required is cut off.
 
 import type { ItemDetailResponse, ProposalDto } from '../../../contracts/api.types.ts';
-import { itemDueLine, previewDueLine } from './format.ts';
+import { cardDueLine, itemDueLine, previewDueLine } from './format.ts';
 import { clipToLines, displayPage, fitLine, paginateText, toLine } from './text.ts';
 
 export interface Page {
@@ -17,6 +17,16 @@ export interface Page {
 
 function sectionPages(title: string, text: string): Page[] {
   return paginateText(text).map((page) => ({ title, body: displayPage(page) }));
+}
+
+/** For a draft written by the model: a first page saying so, with the claims it rests on and any assumptions. */
+function aiNote(proposal: ProposalDto): Page[] {
+  if (proposal.draft?.source !== 'AI') return [];
+  const lines = ['Written by AI. Read every line before you confirm.'];
+  for (const claim of proposal.draft.claims) {
+    lines.push(`■ ${toLine(claim.text)}\n   ${claim.assumption ? 'assumption, no source' : 'from the request'}`);
+  }
+  return sectionPages('AI draft', lines.join('\n'));
 }
 
 /** Pages of the preview, Telegram first and Notion last, so the due line sits on the last page. */
@@ -38,7 +48,7 @@ export function previewPages(proposal: ProposalDto): Page[] {
       other.push(...sectionPages('Step', `Unsupported step: ${unknown.type}`));
     }
   }
-  const pages = [...telegram, ...notion, ...other];
+  const pages = [...aiNote(proposal), ...telegram, ...notion, ...other];
   return pages.length === 0 ? [{ title: 'Draft', body: 'The draft is empty.' }] : pages;
 }
 
@@ -60,7 +70,7 @@ export function confirmableProposal(proposal: ProposalDto): boolean {
 export function detailPages(detail: ItemDetailResponse, draftWaiting: boolean): Page[] {
   const { item } = detail;
   const summary = clipToLines(item.summary, 2);
-  const card = [summary.text, itemDueLine(item.dueAt, item.timezone), `From: ${fitLine(item.sourceLabel, 440)}`];
+  const card = [summary.text, cardDueLine(item), `From: ${fitLine(item.sourceLabel, 440)}`];
   if (draftWaiting) card.push('● Draft waiting');
   const pages: Page[] = [{ title: 'Request', body: card.join('\n') }];
 

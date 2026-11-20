@@ -205,7 +205,13 @@ export interface CreateWorkItemInput {
   /** Server-resolved destinations. Only targetRef and label ever leave the server. */
   targets: ResolvedTarget[];
   inboxUpdateId: string | null;
+  /** An explicit due instant. It wins over anything read from the text. */
   dueAt: IsoTimestamp | null;
+  /**
+   * Read the request text for a due date (the text is untrusted, only time expressions are taken) when
+   * `dueAt` is null. A time that cannot be resolved safely is stored as needing clarification, never guessed.
+   */
+  extractDue?: boolean;
 }
 
 export interface WorkItemService {
@@ -341,6 +347,8 @@ export interface WorkItemDeps extends BaseDeps {
   notionContext: NotionContextReader;
   /** Owner workspace and time zone for items and inbox entries. */
   directory: PrincipalDirectory;
+  /** True when a planner is configured. Item detail then tells the client to offer the "AI draft" entry. */
+  aiDraft?: boolean;
 }
 export interface ProposalDeps extends BaseDeps {
   /** Source of `consent.notice().policyVersion`, the policyVersion of every proposal. */

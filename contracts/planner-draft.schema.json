@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:agsemo:schema:planner-draft",
   "title": "PlannerDraft",
-  "description": "Structured output requested from the planner model. It is untrusted text, never an action: the server maps it to a candidate plan and validates it before anything is proposed. The model sees no tokens and creates no target ids.",
+  "description": "Structured output requested from the planner model. It is untrusted text, never an action: the server maps it to a candidate plan and validates it before anything is proposed. The model sees no tokens and creates no target ids. The fields duePhrase, targetRef and claims are used by the server planner and are optional here so that older drafts stay valid.",
   "type": "object",
   "required": ["replyText", "taskName", "dueCandidate", "ambiguityFlags", "evidenceRefs", "needsClarification"],
   "additionalProperties": false,
@@ -26,6 +26,16 @@
       "type": ["string", "null"],
       "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?)?$"
     },
+    "duePhrase": {
+      "description": "Words copied exactly from the request or the sources that say when the task is due, for example \"by Friday\" or \"tomorrow at four\". Never a date or timestamp you worked out yourself. null when no time is named. The server resolves it to a date and may ask the person when it is unclear.",
+      "type": ["string", "null"],
+      "maxLength": 120
+    },
+    "targetRef": {
+      "description": "One of the supplied targetRef values naming where the reply goes, or null when none fits or when the person must choose. Never a chat id or any other value.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
     "ambiguityFlags": {
       "description": "Reasons the draft needs a human look. Empty when nothing is unclear.",
       "type": "array",
@@ -44,6 +54,33 @@
     "needsClarification": {
       "description": "True when the request is too unclear to draft safely and a person should clarify first.",
       "type": "boolean"
+    },
+    "claims": {
+      "description": "Every factual statement the draft makes or relies on. Each names the supplied evidence snippet that supports it, or is marked as an assumption. At least one, unless needsClarification is true. At most 6.",
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": ["text", "evidenceRef", "assumption"],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "The statement in one short plain sentence, at most 200 characters.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "evidenceRef": {
+            "description": "Id of the supplied evidence snippet that supports the statement, or null for an assumption.",
+            "type": ["string", "null"],
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "assumption": {
+            "description": "True when no supplied snippet supports the statement.",
+            "type": "boolean"
+          }
+        }
+      }
     }
   }
 }

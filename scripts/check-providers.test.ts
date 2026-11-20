@@ -116,6 +116,8 @@ function options(overrides: Partial<Options> = {}): Options {
 }
 
 function headerOf(init: RequestInit, name: string): string | undefined {
+  // The SDK passes a Headers object, the plain requests of this script pass a record.
+  if (init.headers instanceof Headers) return init.headers.get(name) ?? undefined;
   const headers = init.headers as Record<string, string>;
   return headers[name];
 }
@@ -281,6 +283,51 @@ test('PROVIDER-CHECK anthropic draft body uses output_config.format and none of 
   assert.equal(body.messages[0].role, 'user');
   for (const removed of ['temperature', 'top_p', 'top_k', 'thinking', 'output_format']) assert.ok(!(removed in body), removed);
   assert.match(body.messages[0].content, /\[ev_1\]/);
+});
+
+test('#25 the Anthropic draft check sends the request shape of the server: SDK, fallback beta, cached system block, medium effort', async () => {
+  const { deps, calls } = fakeDeps(anthropicHandler(() => json(anthropicMessage(JSON.stringify(GOOD_DRAFT), 'end_turn', { model: 'claude-served-by-fallback' }), 200, { 'request-id': 'req_shape_1' })));
+  const report = await runProviderChecks(plannerEnv, options({ only: 'planner' }), deps);
+  const planner = report.results[0]!;
+  assert.equal(planner.status, 'PASS', planner.summary);
+  const call = calls[1]!;
+  assert.equal(headerOf(call.init, 'anthropic-beta'), 'server-side-fallback-2026-07-01');
+  assert.equal(headerOf(call.init, 'anthropic-version'), ANTHROPIC_VERSION);
+  assert.ok(headerOf(call.init, 'x-api-key') === ANTHROPIC_KEY || headerOf(call.init, 'authorization') === `Bearer ${ANTHROPIC_KEY}`, 'the key travels in a header');
+  assert.equal(call.init.redirect, 'error');
+  const sent = JSON.parse(String(call.init.body));
+  assert.equal(sent.max_tokens, 16000);
+  assert.equal(sent.fallbacks, 'default');
+  assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' });
+  assert.equal(sent.output_config.effort, 'medium');
+  assert.equal(sent.messages.length, 1);
+  assert.ok(!('betas' in sent), 'the beta travels as a header, not in the body');
+  for (const removed of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!(removed in sent), removed);
+  // The model that served the request is the one recorded, and the request id is shown.
+  assert.match(planner.configuration, /served_model=claude-served-by-fallback/);
+  assert.match(report.lines.join('\n'), /request-id=req_shape_1/);
+  assert.match(report.lines.join('\n'), /anthropic-beta/);
+});
+
+test('#25 the Anthropic draft check does not retry: a 529 is one request and an inconclusive result', async () => {
+  const { deps, calls } = fakeDeps(anthropicHandler(() => json({ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }, 529)));
+  const report = await runProviderChecks(plannerEnv, options({ only: 'planner' }), deps);
+  assert.equal(report.results[0]!.status, 'NOT_RUN');
+  assert.equal(report.exitCode, 2);
+  assert.equal(calls.filter((call) => call.url.endsWith('/v1/messages')).length, 1);
+  assert.match(report.lines.join('\n'), /transient, result inconclusive/);
+});
+
+test('#25 the Anthropic draft check follows no redirect and a dropped connection is inconclusive', async () => {
+  const { deps } = fakeDeps(
+    anthropicHandler(() => {
+      throw new TypeError('fetch failed');
+    }),
+  );
+  const report = await runProviderChecks(plannerEnv, options({ only: 'planner' }), deps);
+  assert.equal(report.results[0]!.status, 'NOT_RUN');
+  assert.match(report.lines.join('\n'), /request did not complete/);
+  assert.ok(!report.lines.join('\n').includes(ANTHROPIC_KEY));
 });
 
 test('PROVIDER-CHECK openrouter draft body asks for strict json_schema and no data collection', () => {

@@ -15,7 +15,7 @@ ones in `.env.example`:
 | `PLANNER_PROVIDER` | `anthropic` or `openrouter`. `none` makes the planner check `NOT_RUN`. |
 | `PLANNER_API_KEY` | Key for that provider. |
 | `PLANNER_API_BASE_URL` | Optional. Defaults to `https://api.anthropic.com` or `https://openrouter.ai/api`. A trailing `/v1` is ignored. |
-| `PLANNER_MODEL` | Exact model id. Leave empty on the first run to list the ids your key can use. |
+| `PLANNER_MODEL` | Exact model id. Leave empty on the first run to list the ids your key can use. The server defaults to `claude-opus-5-5` when it is empty and the provider is `anthropic`. |
 | `STT_API_KEY` | OpenAI key. Not needed for a self-hosted server. |
 | `STT_API_BASE_URL` | Empty means `https://api.openai.com`. For a self-hosted server, its HTTPS base URL. |
 | `STT_MODEL` | Exact transcription model id of the chosen option. |
@@ -63,8 +63,13 @@ output remain `FAIL`. Requests never follow redirects, so a key cannot be forwar
 ## What each check does
 
 Planner, Anthropic: `GET /v1/models` (all pages) records the exact ids and their lifecycle. If `PLANNER_MODEL` is set and
-listed, one `POST /v1/messages` sends the synthetic request with `output_config.format` of type `json_schema`. The header
-`anthropic-version` is `2026-10-21` (override with `--anthropic-version`). No sampling parameters are sent.
+listed, one draft request is made through the official SDK (`client.beta.messages.create`, no retries) with the request
+the server sends: `max_tokens` 16000, the `server-side-fallback-2026-07-01` beta header with `fallbacks: "default"`, the
+system prompt as one text block with an ephemeral cache breakpoint, `output_config` with effort `medium` and a
+`json_schema` format. The header `anthropic-version` is `2026-10-21` (override with `--anthropic-version`). `thinking`,
+sampling parameters and an assistant prefill are never sent: the model thinks on its own and rejects them. The model
+that answered is read from the response and recorded as `served_model`, since a fallback can differ from the one asked
+for.
 
 Planner, OpenRouter: `GET /v1/models` to confirm the id, then one `POST /v1/chat/completions` with a strict
 `response_format` JSON schema and `provider: { require_parameters: true, data_collection: "deny" }`, so the request only
@@ -147,3 +152,47 @@ speech provider: <openai | self-hosted>, model: <exact id>, page: <link>, read o
 event rule on hosted speech-to-text: <allowed | not allowed | unanswered>, source: <link>
 owner: <name>
 ```
+
+## AI drafting on the server
+
+The same providers back the server's AI draft, which is off until `PLANNER_PROVIDER` is set. The template flow works
+without it, and so does everything else. Variables are in `.env.example`.
+
+| Variable | Meaning |
+|---|---|
+| `PLANNER_PROVIDER`, `PLANNER_API_KEY`, `PLANNER_API_BASE_URL` | The primary planner, as above. |
+| `PLANNER_MODEL` | Empty means `claude-opus-5-5` for `anthropic` (an exact id, no date suffix). Required for `openrouter`. |
+| `PLANNER_TIMEOUT_MS` | Budget of one draft, 25000 by default. The primary, the backup and the one corrective call share it. |
+| `PLANNER_DAILY_TURNS` | AI turns per person per UTC day, text and voice together, 30 by default. |
+| `PLANNER_BACKUP_PROVIDER`, `PLANNER_BACKUP_API_KEY`, `PLANNER_BACKUP_API_BASE_URL`, `PLANNER_BACKUP_MODEL` | The backup. `none` by default. |
+| `STT_MODEL`, `STT_API_KEY`, `STT_API_BASE_URL`, `STT_TIMEOUT_MS` | Speech to text for voice turns. Without `STT_MODEL` voice answers "not configured". |
+
+How a draft is made:
+
+- The prompt has a stable system part (instructions and the role of the verified owner, no dates or sources, so the
+  provider can cache it) and a per-request part: the owner's request, the time and zone, the destinations the server
+  issued, the sources and the open tasks. Sources and task titles sit in delimited blocks marked as untrusted and are
+  escaped, at most 12 snippets, already filtered by consent. The prompt version (`planner-v1`) is recorded.
+- The model returns reply text, task title, a due phrase (words copied from the request, never a date), a destination
+  reference, ambiguity flags and claims. Each claim names the evidence snippet that supports it or is marked as an
+  assumption. The provider receives a reduced schema (structured output modes drop length, count and pattern limits);
+  the answer is checked against the full schema and the server's own rules locally.
+- The server resolves the due phrase with its date resolver (a phrase that appears nowhere in the request or the
+  sources, an ambiguous time or a time that has passed asks the person instead of guessing), binds the destination to a
+  reference it issued (the only one, or one the model named from the list), appends the attribution line and builds the
+  proposal through the same path as a template. The person still confirms on the glasses.
+- A reply that is not valid JSON or breaks a rule gets one corrective request that carries the reasons, never the
+  earlier answer. If that fails too, nothing becomes a proposal: the client is told to use a template. A refusal, a
+  cut-off, a rejected key or a rejected request ends the draft at once.
+- The backup is used only after a timeout, a rate limit or an outage of the primary (a 5xx, a 529, a dropped
+  connection). It gets the identical request. OpenRouter requests ask for `response_format` of type `json_schema`,
+  `strict: true`, `require_parameters: true` and `data_collection: "deny"`.
+- Each AI draft records the provider, the model that answered, the prompt version, the provider request id and whether a
+  corrective call was needed, on the proposal. No prompt, source or answer text is logged or stored in the trace.
+- The quota of `PLANNER_DAILY_TURNS` is kept in the database. A turn that never reached a provider is handed back. Over
+  the limit the server answers `RATE_LIMITED` and the templates stay available.
+  A voice turn takes one unit for transcription and drafting together. Once the audio has been sent to the speech
+  provider the unit is kept, even when drafting is then not configured, because the provider has already done the work.
+- A voice upload is decoded into one buffer that is zeroed when the request ends, and no audio is written to the database.
+  The speech adapter makes one more copy for the upload body. That copy is freed by the garbage collector, not wiped.
+- `PLANNER_API_KEY`, the backup key and `STT_API_KEY` stay on the server and are never sent to a client or logged.

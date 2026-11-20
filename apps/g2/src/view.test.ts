@@ -116,6 +116,23 @@ test('an UNKNOWN receipt says the Telegram result is unknown and not to retry', 
   assert.ok(lines.includes('Notion: created'));
 });
 
+test('#17 a receipt shows the provider reference of each write that went through', () => {
+  const r = receipt('PARTIAL', [['notion.create_task', 'SUCCEEDED'], ['telegram.reply', 'FAILED']]);
+  r.steps[0]!.providerRef = '1a2b3c4d-5e6f-4a1b-9c2d-0123456789ab';
+  r.steps[1]!.providerRef = '777';
+  const lines = buildView(at({ kind: 'receipt', receiptId: 'prop_1' }, { receipt: r })).texts.find((t) => t.name === 'body')!.content.split('\n');
+  assert.ok(lines.includes('Notion: created · page 1a2b3c4d'));
+  assert.ok(lines.includes('Telegram: failed'));
+  const ok = receipt('SUCCEEDED', [['notion.create_task', 'SUCCEEDED'], ['telegram.reply', 'SUCCEEDED']]);
+  ok.steps[0]!.providerRef = '1a2b3c4d-5e6f-4a1b-9c2d-0123456789ab';
+  ok.steps[1]!.providerRef = '512';
+  const body = buildView(at({ kind: 'receipt', receiptId: 'p' }, { receipt: ok })).texts.find((t) => t.name === 'body')!.content;
+  assert.equal(body, '● Done\nNotion: created · page 1a2b3c4d\nTelegram: sent · msg 512');
+  const odd = receipt('SUCCEEDED', [['notion.create_task', 'SUCCEEDED']]);
+  odd.steps[0]!.providerRef = 'text with spaces';
+  assert.match(buildView(at({ kind: 'receipt', receiptId: 'p' }, { receipt: odd })).texts.find((t) => t.name === 'body')!.content, /Notion: created$/m);
+});
+
 test('a successful receipt and the states in between read clearly', () => {
   const body = (outcome: Parameters<typeof receipt>[0], steps: Parameters<typeof receipt>[1]) =>
     buildView(at({ kind: 'receipt', receiptId: 'p' }, { receipt: receipt(outcome, steps) })).texts.find((t) => t.name === 'body')!.content;
@@ -209,6 +226,16 @@ test('every text of every screen is within 999 bytes and uses only the allowed s
     at({ kind: 'confirming', seq: 1 }),
     at({ kind: 'receipt', receiptId: 'p' }),
     at({ kind: 'notice', text: 'The draft expired. Pick a reply again.', next: 'detail', itemId: 'item_1' }),
+    at({
+      kind: 'due_choice',
+      text: 'Due: needs clarification. The time of day is ambiguous. Confirm "no due date" to add the task without one.',
+      itemId: 'item_1',
+      request: { kind: 'AI_DRAFT', itemId: 'item_1' },
+    }),
+    at({ kind: 'detail', itemId: 'item_1', page: 0 }, {
+      detail: detail({ item: inboxItem({ dueStatus: 'SET', dueLabel: 'Due: Nov 27, 2026, 16:00 UTC+01:00 (America/Argentina/ComodRivadavia)' }) }),
+      proposal: p,
+    }),
   ];
   for (const state of screens) {
     const view = buildView(state);
@@ -262,4 +289,84 @@ test('a draft with no steps, an unknown step or an unknown target builds a view 
     assert.ok(tooFar.texts.length > 0);
   }
   assert.match(previewPages(proposal({ steps: [] }))[0]!.body, /empty/);
+});
+
+// --- AI draft entry (#22 #24) -----------------------------------------------------------------------------------
+
+test('#22 the reply list starts with an AI draft row only when the server offers drafting', () => {
+  const plain = buildView(at({ kind: 'templates', itemId: 'item_1' }, { detail: detail() }));
+  assert.deepEqual(plain.list!.items, ['Got it, add a task', 'Received']);
+  const withAi = buildView(at({ kind: 'templates', itemId: 'item_1' }, { detail: detail({ aiDraft: true }) }));
+  assert.deepEqual(withAi.list!.items, ['AI draft', 'Got it, add a task', 'Received']);
+  const off = buildView(at({ kind: 'templates', itemId: 'item_1' }, { detail: detail({ aiDraft: false }) }));
+  assert.deepEqual(off.list!.items, ['Got it, add a task', 'Received']);
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, label: `Reply ${i}`, replyText: 'ok', taskTitle: null }));
+  assert.equal(buildView(at({ kind: 'templates', itemId: 'item_1' }, { detail: detail({ aiDraft: true, templates: many }) })).list!.items.length, 20);
+});
+
+test('#22 the AI drafting screen can be cancelled and the notice after a failure is short and plain', () => {
+  const busy = buildView(at({ kind: 'busy', seq: 1, stage: 'ai_draft', label: 'AI is drafting...', back: 'templates', itemId: 'item_1' }));
+  assert.ok(allText(busy).some((text) => text.includes('AI is drafting...')));
+  assert.ok(allText(busy).some((text) => text.includes('Double click: cancel')));
+  const notice = buildView(at({ kind: 'notice', text: 'The AI draft did not work. Pick a reply from the list.', next: 'templates', itemId: 'item_1' }));
+  for (const text of allText(notice)) {
+    assert.ok(utf8Length(text) <= MAX_TEXT_BYTES);
+    for (const char of text) assert.ok(char.codePointAt(0)! < 0x2500 || ALLOWED_SYMBOLS.has(char), `unexpected symbol ${char}`);
+  }
+});
+
+test('#25 AC3 the preview of an AI draft opens with a page that says so and lists each claim and its source', () => {
+  const draft: ProposalDto = {
+    ...proposal(),
+    draft: {
+      source: 'AI',
+      claims: [
+        { text: 'The checklist is wanted by Friday', evidenceRef: 'ev_1', assumption: false },
+        { text: 'The demo is ready to send', evidenceRef: null, assumption: true },
+      ],
+    },
+  };
+  const pages = previewPages(draft);
+  assert.deepEqual(pages.map((page) => page.title), ['AI draft', 'Telegram', 'Notion']);
+  assert.match(pages[0]!.body, /Written by AI\. Read every line before you confirm\./);
+  assert.match(pages[0]!.body, /The checklist is wanted by Friday\s+from the request/);
+  assert.match(pages[0]!.body, /The demo is ready to send\s+assumption, no source/);
+  // The last page is still the one that holds the due line, so the confirm rule is unchanged.
+  assert.match(pages.at(-1)!.body, /Due: /);
+  // A template draft has no such page.
+  assert.deepEqual(previewPages(proposal()).map((page) => page.title), ['Telegram', 'Notion']);
+});
+
+test('#27 the card shows the due line the server built, with the year and the zone', () => {
+  const label = 'Due: Nov 27, 2026, 16:00 UTC+01:00 (Europe/Berlin)';
+  const card = detailPages(detail({ item: inboxItem({ dueStatus: 'SET', dueLabel: label }) }), false)[0]!.body.split('\n');
+  assert.equal(card[1], label);
+});
+
+test('#27 an item whose due needs clarification says so on the card, never "No due date"', () => {
+  const asked = detail({ item: inboxItem({ dueAt: null, dueStatus: 'NEEDS_CLARIFICATION', dueLabel: 'Due: needs clarification' }) });
+  const body = detailPages(asked, false)[0]!.body;
+  assert.match(body, /Due: needs clarification/);
+  assert.doesNotMatch(body, /No due date/);
+  // An older server that sends only the status gets the same line.
+  const older = detail({ item: inboxItem({ dueAt: null, dueStatus: 'NEEDS_CLARIFICATION' }) });
+  assert.match(detailPages(older, false)[0]!.body, /Due: needs clarification/);
+  // A server that confirms there is none keeps its words.
+  const none = detail({ item: inboxItem({ dueAt: null, dueStatus: 'NONE', dueLabel: 'No due date' }) });
+  assert.match(detailPages(none, false)[0]!.body, /No due date/);
+});
+
+test('#27 the due question screen offers the explicit choice and a way back', () => {
+  const view = buildView(
+    at({
+      kind: 'due_choice',
+      text: 'Due: needs clarification. That time has already passed. Confirm "no due date" to add the task without one.',
+      itemId: 'item_1',
+      request: { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'ack_and_task' },
+    }),
+  );
+  const texts = allText(view);
+  assert.ok(texts.some((text) => text.includes('Due: needs clarification')));
+  assert.ok(texts.some((text) => text.includes('Click: no due date')));
+  assert.ok(texts.some((text) => text.includes('Double click: back')));
 });

@@ -33,6 +33,16 @@ export interface FakeBotApiOptions {
   firstMessageId?: number;
   /** Upper bound for a getUpdates long poll in milliseconds, whatever `timeout` says. Default 200. */
   maxLongPollMs?: number;
+  /** Identity answered by getMe. Defaults: id 7000000001, username agsemo_test_bot. */
+  bot?: { id?: number; username?: string; canReadAllGroupMessages?: boolean };
+}
+
+/** What a setWebhook call registered. */
+export interface FakeWebhook {
+  url: string;
+  secretToken: string | null;
+  allowedUpdates: string[] | null;
+  dropPendingUpdates: boolean;
 }
 
 export interface FakeBotApi {
@@ -55,6 +65,10 @@ export interface FakeBotApi {
   setWebhookUrl(url: string): void;
   /** Update ids confirmed so far through the getUpdates offset. */
   confirmedThrough(): number;
+  /** The registration made through setWebhook, or null when none is active. */
+  webhook(): FakeWebhook | null;
+  /** The command list stored by setMyCommands, or null when none was set. */
+  commands(): { command: string; description: string }[] | null;
   reset(): void;
   close(): Promise<void>;
 }
@@ -82,6 +96,9 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
   let queue: Record<string, unknown>[] = [];
   let confirmed = 0;
   let webhookUrl = '';
+  let webhook: FakeWebhook | null = null;
+  let commands: { command: string; description: string }[] | null = null;
+  const bot = { id: 7_000_000_001, username: 'agsemo_test_bot', canReadAllGroupMessages: false, ...options.bot };
   const maxLongPollMs = options.maxLongPollMs ?? 200;
   const waiters = new Set<() => void>();
 
@@ -152,8 +169,71 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
         }
         case 'answerCallbackQuery':
           return json(res, 200, typeof body?.callback_query_id === 'string' ? { ok: true, result: true } : { ok: false, error_code: 400, description: 'Bad Request: query ID is empty' });
+        case 'getMe':
+          return json(res, 200, {
+            ok: true,
+            result: {
+              id: bot.id,
+              is_bot: true,
+              first_name: 'agsemo test bot',
+              username: bot.username,
+              can_join_groups: true,
+              can_read_all_group_messages: bot.canReadAllGroupMessages,
+              supports_inline_queries: false,
+            },
+          });
+        case 'setMyCommands': {
+          const list = body?.commands;
+          const valid =
+            Array.isArray(list) &&
+            list.length > 0 &&
+            list.every((item) => {
+              const entry = item as { command?: unknown; description?: unknown } | null;
+              return (
+                typeof entry?.command === 'string' &&
+                /^[a-z0-9_]{1,32}$/.test(entry.command) &&
+                typeof entry.description === 'string' &&
+                entry.description.length >= 3 &&
+                entry.description.length <= 256
+              );
+            });
+          if (!valid) return json(res, 400, { ok: false, error_code: 400, description: 'Bad Request: invalid commands' });
+          commands = (list as { command: string; description: string }[]).map(({ command, description }) => ({ command, description }));
+          return json(res, 200, { ok: true, result: true });
+        }
+        case 'setWebhook': {
+          const url = body?.url;
+          const secret = body?.secret_token;
+          if (typeof url !== 'string' || url === '') return json(res, 400, { ok: false, error_code: 400, description: 'Bad Request: bad webhook: URL is empty' });
+          if (secret !== undefined && (typeof secret !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(secret))) {
+            return json(res, 400, { ok: false, error_code: 400, description: 'Bad Request: secret token contains unallowed characters' });
+          }
+          const dropPendingUpdates = body?.drop_pending_updates === true;
+          if (dropPendingUpdates) queue = [];
+          webhookUrl = url;
+          webhook = {
+            url,
+            secretToken: typeof secret === 'string' ? secret : null,
+            allowedUpdates: Array.isArray(body?.allowed_updates) ? (body.allowed_updates as string[]) : null,
+            dropPendingUpdates,
+          };
+          return json(res, 200, { ok: true, result: true });
+        }
+        case 'deleteWebhook':
+          if (body?.drop_pending_updates === true) queue = [];
+          webhookUrl = '';
+          webhook = null;
+          return json(res, 200, { ok: true, result: true });
         case 'getWebhookInfo':
-          return json(res, 200, { ok: true, result: { url: webhookUrl, has_custom_certificate: false, pending_update_count: 0 } });
+          return json(res, 200, {
+            ok: true,
+            result: {
+              url: webhookUrl,
+              has_custom_certificate: false,
+              pending_update_count: webhook === null ? 0 : queue.length,
+              ...(webhook?.allowedUpdates ? { allowed_updates: webhook.allowedUpdates } : {}),
+            },
+          });
         case 'getUpdates': {
           if (webhookUrl !== '') {
             return json(res, 409, { ok: false, error_code: 409, description: "Conflict: can't use getUpdates method while webhook is active" });
@@ -220,13 +300,18 @@ export async function startFakeBotApi(options: FakeBotApiOptions = {}): Promise<
     },
     setWebhookUrl(url) {
       webhookUrl = url;
+      if (url === '') webhook = null;
     },
     confirmedThrough: () => confirmed,
+    webhook: () => webhook,
+    commands: () => commands,
     reset() {
       calls.length = 0;
       scripts.clear();
       queue = [];
       webhookUrl = '';
+      webhook = null;
+      commands = null;
       nextMessageId = firstMessageId;
       confirmed = 0;
     },

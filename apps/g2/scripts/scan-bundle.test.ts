@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { SERVER_ENV_NAMES, scanPaths, scanText } from './scan-bundle.ts';
+import { SERVER_ENV_NAMES, scanManifest, scanPaths, scanText } from './scan-bundle.ts';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SCRIPT = fileURLToPath(new URL('./scan-bundle.ts', import.meta.url));
@@ -129,9 +129,99 @@ test('P0-12 the real build output and stamped manifest are clean', (t) => {
     t.skip('apps/g2/dist is missing: run "npm run build" first');
     return;
   }
-  const targets = existsSync(manifest) ? [dist, manifest] : [dist];
+  const packagePath = join(ROOT, 'agsemo.ehpk');
+  const targets = [dist, ...(existsSync(manifest) ? [manifest] : []), ...(existsSync(packagePath) ? [packagePath] : [])];
   const result = scanPaths(targets, ROOT);
   assert.ok(result.scanned >= 2, 'the build output has at least the page and one script');
   assert.deepEqual(result.findings, []);
   if (!existsSync(manifest)) t.diagnostic('apps/g2/.build/app.json is missing: run "node scripts/stamp-manifest.ts" to include it');
+});
+
+const goodManifest = (): Record<string, unknown> => ({
+  package_id: 'com.agsemo.assistant',
+  name: 'agsemo',
+  version: '0.1.0',
+  permissions: [
+    { name: 'network', desc: 'Talks to the agsemo server.', whitelist: ['https://api.example.org'] },
+    { name: 'g2-microphone', desc: 'Captures a short voice instruction.' },
+  ],
+});
+
+test('#23 AC3 the stamped manifest passes: no secret-named value, whitelist entries are bare origins', () => {
+  assert.deepEqual(scanManifest(JSON.stringify(goodManifest())), []);
+  assert.deepEqual(scanManifest(readFileSync(join(ROOT, 'app.json'), 'utf8')), []);
+  const stamped = join(ROOT, '.build/app.json');
+  if (existsSync(stamped)) assert.deepEqual(scanManifest(readFileSync(stamped, 'utf8')), []);
+});
+
+test('#23 AC3 a secret-named manifest field with a value, a credential or path in a whitelist entry, or broken JSON is a finding', () => {
+  const withField = { ...goodManifest(), apiKey: 'anything' };
+  assert.deepEqual(scanManifest(JSON.stringify(withField)), ['manifest field named like a secret holds a value']);
+  assert.deepEqual(scanManifest(JSON.stringify({ ...goodManifest(), api_token: '' })), [], 'an empty value is not a finding');
+
+  const withWhitelist = (entry: string): string =>
+    JSON.stringify({ ...goodManifest(), permissions: [{ name: 'network', desc: 'x', whitelist: [entry] }] });
+  assert.deepEqual(scanManifest(withWhitelist('https://user:pass@api.example.org')), ['manifest whitelist entry with credentials']);
+  assert.deepEqual(scanManifest(withWhitelist('https://api.example.org/v1?x=1')), ['manifest whitelist entry with a path, query or fragment']);
+  assert.deepEqual(scanManifest(withWhitelist('https://api.example.org/')), []);
+  assert.deepEqual(scanManifest(withWhitelist('not a url')), ['manifest whitelist entry is not a URL']);
+  assert.deepEqual(scanManifest('{"package_id":'), ['manifest is not valid JSON']);
+});
+
+test('#23 AC3 scanPaths applies the manifest checks to an app.json and reports it by file and pattern', () => {
+  withDir((dir) => {
+    writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...goodManifest(), clientSecret: 'x' }));
+    const result = scanPaths([join(dir, 'app.json')], dir);
+    assert.deepEqual(result.findings, [{ file: 'app.json', pattern: 'manifest field named like a secret holds a value' }]);
+  });
+});
+
+test('#23 AC3 a package must start with the EHPK header, and its raw bytes are scanned', () => {
+  withDir((dir) => {
+    const header = Buffer.from('EHPK\x01\x00\x01\x00\x14\x00\x00\x00\x03\x00\x00\x00', 'latin1');
+    writeFileSync(join(dir, 'ok.ehpk'), Buffer.concat([header, Buffer.alloc(64, 7)]));
+    assert.deepEqual(scanPaths([join(dir, 'ok.ehpk')], dir).findings, []);
+
+    writeFileSync(join(dir, 'bad.ehpk'), Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(64, 7)]));
+    assert.deepEqual(scanPaths([join(dir, 'bad.ehpk')], dir).findings, [{ file: 'bad.ehpk', pattern: 'package without the EHPK header' }]);
+
+    writeFileSync(join(dir, 'leak.ehpk'), Buffer.concat([header, Buffer.from(`;${fakeNotion()};`)]));
+    assert.deepEqual(scanPaths([join(dir, 'leak.ehpk')], dir).findings, [{ file: 'leak.ehpk', pattern: 'Notion token' }]);
+  });
+});
+
+test('#23 AC3 the command line scans an explicit package path and fails on a missing one', () => {
+  withDir((dir) => {
+    const header = Buffer.from('EHPK\x01\x00\x01\x00\x14\x00\x00\x00\x03\x00\x00\x00', 'latin1');
+    writeFileSync(join(dir, 'agsemo.ehpk'), Buffer.concat([header, Buffer.alloc(32, 1)]));
+    const passed = spawnSync(process.execPath, [SCRIPT, join(dir, 'agsemo.ehpk')], { encoding: 'utf8' });
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(spawnSync(process.execPath, [SCRIPT, join(dir, 'gone.ehpk')], { encoding: 'utf8' }).status, 1);
+  });
+});
+
+test('#30 AC2 a Telegram bot token inside a Bot API URL and the newer provider key shapes are found', () => {
+  assert.deepEqual(scanText(`https://api.telegram.org/bot${fakeTelegram()}/getMe`), ['Telegram bot token']);
+  assert.deepEqual(scanText(`x="xai-${'a1'.repeat(25)}"`), ['xAI key']);
+  assert.deepEqual(scanText(`x="gsk_${'a1'.repeat(25)}"`), ['Groq key']);
+  assert.deepEqual(scanText(`x="sk-svcacct-${'a_'.repeat(25)}"`), ['OpenAI key (project or service account)']);
+});
+
+test('#23 AC3 the default scan reads dist and the manifest only, a stale package cannot block the next pack', () => {
+  withDir((tmp) => {
+    const dir = realpathSync(tmp);
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'dist'), { recursive: true });
+    mkdirSync(join(dir, '.build'), { recursive: true });
+    writeFileSync(join(dir, 'scripts/scan-bundle.ts'), readFileSync(SCRIPT));
+    writeFileSync(join(dir, 'scripts/verify-ehpk.ts'), readFileSync(join(ROOT, 'scripts/verify-ehpk.ts')));
+    writeFileSync(join(dir, 'dist/index.html'), '<title>agsemo</title>');
+    writeFileSync(join(dir, '.build/app.json'), JSON.stringify(goodManifest()));
+    writeFileSync(join(dir, 'agsemo.ehpk'), 'not a package');
+    const run = spawnSync(process.execPath, [join(dir, 'scripts/scan-bundle.ts')], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /2 file\(s\) clean/);
+    const explicit = spawnSync(process.execPath, [join(dir, 'scripts/scan-bundle.ts'), join(dir, 'agsemo.ehpk')], { encoding: 'utf8' });
+    assert.equal(explicit.status, 1, 'an explicit package path is still checked');
+  });
 });

@@ -1,6 +1,6 @@
 // Date and status wording shown on the glasses. Pure. English only, ASCII plus the Latin-1 middle dot.
 
-import type { ProposalDto, StepReceiptDto } from '../../../contracts/api.types.ts';
+import type { InboxItemDto, ProposalDto, StepReceiptDto } from '../../../contracts/api.types.ts';
 import type { ProposalStep } from '../../../contracts/agsemo.types.ts';
 
 export interface InstantOptions {
@@ -46,6 +46,16 @@ export function itemDueLine(dueAt: string | null, timezone: string): string {
   return `Due: ${formatInstant(dueAt, timezone, { year: false, zoneName: false })}`;
 }
 
+/**
+ * The due line of the card. The server builds it, with the absolute date and zone or the reason there is
+ * none, so it is used verbatim. Without it the client states the due date from the instant itself.
+ */
+export function cardDueLine(item: InboxItemDto): string {
+  if (typeof item.dueLabel === 'string' && item.dueLabel !== '') return item.dueLabel;
+  if (item.dueStatus === 'NEEDS_CLARIFICATION') return 'Due: needs clarification';
+  return itemDueLine(item.dueAt, item.timezone);
+}
+
 export const NO_DUE_LINE = 'No due date will be set';
 
 /**
@@ -68,12 +78,34 @@ const STEP_DONE: Record<StepReceiptDto['type'], string> = {
   'telegram.reply': 'sent',
 };
 
-/** One receipt line per write, for example `Notion: created` or `Telegram: failed`. */
-export function receiptStepLine(step: Pick<StepReceiptDto, 'type' | 'status'>): string {
+const REF_LABEL: Record<StepReceiptDto['type'], string> = {
+  'notion.create_task': 'page',
+  'telegram.reply': 'msg',
+};
+
+/**
+ * A short, display-safe form of the provider reference: the Notion page ID without dashes cut to 8
+ * characters, the Telegram message ID as is (up to 12). Anything else than ASCII letters, digits, `_`
+ * and `-` makes it unshown, so the line never carries text from a provider.
+ */
+export function shortProviderRef(type: StepReceiptDto['type'], ref: string | null | undefined): string | null {
+  if (typeof ref !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(ref)) return null;
+  const compact = ref.replace(/-/g, '');
+  if (compact === '') return null;
+  return type === 'notion.create_task' ? compact.slice(0, 8) : compact.slice(0, 12);
+}
+
+/**
+ * One receipt line per write, for example `Notion: created · page 1a2b3c4d`, `Telegram: sent · msg 512`
+ * or `Telegram: failed`. The provider reference is shown for a write that went through.
+ */
+export function receiptStepLine(step: Pick<StepReceiptDto, 'type' | 'status'> & { providerRef?: string | null }): string {
   const name = STEP_NAME[step.type];
   switch (step.status) {
-    case 'SUCCEEDED':
-      return `${name}: ${STEP_DONE[step.type]}`;
+    case 'SUCCEEDED': {
+      const ref = shortProviderRef(step.type, step.providerRef);
+      return ref === null ? `${name}: ${STEP_DONE[step.type]}` : `${name}: ${STEP_DONE[step.type]} · ${REF_LABEL[step.type]} ${ref}`;
+    }
     case 'FAILED':
       return `${name}: failed`;
     case 'UNKNOWN':

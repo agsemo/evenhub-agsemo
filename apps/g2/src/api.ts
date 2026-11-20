@@ -54,6 +54,8 @@ export interface ApiOptions {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const CONFIRM_TIMEOUT_MS = 15_000;
 const AUDIO_TIMEOUT_MS = 40_000;
+/** A drafted turn waits for a model: the server allows it up to 25 seconds. */
+const DRAFT_TIMEOUT_MS = 35_000;
 
 function failure(status: number, code: ApiFailureCode, message: string): ApiResult<never> {
   return { ok: false, status, code, message };
@@ -163,7 +165,7 @@ export function createApi(options: ApiOptions): ApiClient {
     pollPairing: (sessionId, pollSecret) => call('GET', `/v1/pairing/sessions/${id(sessionId)}`, { bearer: pollSecret }),
     inbox: (version) => call('GET', '/v1/inbox', { version }),
     item: (itemId, version) => call('GET', `/v1/items/${id(itemId)}`, { version }),
-    createTurn: (body) => call('POST', '/v1/turns', { body }),
+    createTurn: (body) => call('POST', '/v1/turns', body.kind === 'TEMPLATE' ? { body } : { body, timeoutMs: DRAFT_TIMEOUT_MS }),
     createAudioTurn: (body) => call('POST', '/v1/audio-turns', { body, timeoutMs: AUDIO_TIMEOUT_MS }),
     proposal: (proposalId, version) => call('GET', `/v1/proposals/${id(proposalId)}`, { version }),
     confirm: (proposalId, body) =>

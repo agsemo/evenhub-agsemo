@@ -147,11 +147,98 @@ export interface PlannerInput {
   userIntent: string;
   now: IsoTimestamp;
   timezone: string;
+  /** The person confirmed that the task gets no due date: no due phrase is read or asked about. */
+  noDueDate?: boolean;
 }
 
-export type PlannerResult = { ok: true; plan: CandidatePlan } | { ok: false; errorCode: string };
+/** What a planner run leaves behind for the proposal. No prompt, evidence or output text. */
+export interface PlannerTrace {
+  /** Which backend answered: the primary provider or the backup. */
+  provider: string;
+  /** The model that served the request, as the provider reported it. A fallback may differ from the one asked for. */
+  model: string;
+  /** Version of the prompt text, for example `planner-v1`. */
+  promptVersion: string;
+  /** The provider's request id, or null when it sent none. */
+  requestId: string | null;
+  /** True when the first answer was invalid and a second request with the validation errors was made. */
+  corrected: boolean;
+}
+
+/** One statement of the draft with the evidence it rests on. Untrusted text, shown to the person. */
+export interface PlannerClaim {
+  text: string;
+  /** An evidence ref issued with the request, or null for an assumption. */
+  evidenceRef: string | null;
+  assumption: boolean;
+}
+
+export type PlannerResult =
+  | {
+      ok: true;
+      plan: CandidatePlan;
+      trace?: PlannerTrace;
+      claims?: PlannerClaim[];
+      /** What to ask the person when the plan needs clarification and the planner knows why. Server-written, never model text. */
+      question?: string;
+    }
+  | { ok: false; errorCode: string };
 
 export interface Planner {
   /** The plan is untrusted: the server validates it, binds targets and builds the proposal. */
   plan(input: PlannerInput): Promise<PlannerResult>;
+}
+
+/** Stable error codes of a planner that talks to a model. Anything else is passed through as an opaque code. */
+export const PLANNER_ERROR = {
+  NOT_CONFIGURED: 'ADAPTER_NOT_CONFIGURED',
+  /** The model refused to answer. */
+  REFUSED: 'PLANNER_REFUSED',
+  /** No valid draft after one corrective request. */
+  INVALID: 'PLANNER_INVALID',
+  AUTH: 'PLANNER_AUTH',
+  RATE_LIMITED: 'PLANNER_RATE_LIMITED',
+  TIMEOUT: 'PLANNER_TIMEOUT',
+  UNAVAILABLE: 'PLANNER_UNAVAILABLE',
+  /** The provider refused the request itself (a 4xx other than auth and rate limit). */
+  REJECTED: 'PLANNER_REJECTED',
+} as const;
+
+// ---------------------------------------------------------------------------
+// Model providers behind the planner
+// ---------------------------------------------------------------------------
+
+export interface DraftRequest {
+  /** Stable instructions. Identical for every request of one prompt version, so a provider can cache them. */
+  system: string;
+  /** Everything that changes from request to request. */
+  user: string;
+  /** JSON schema the answer must follow, already reduced to what structured output modes accept. */
+  schema: Record<string, unknown>;
+  /** Upper bound for this call, retries inside the provider included. */
+  timeoutMs: number;
+}
+
+export type DraftCallResult =
+  | {
+      ok: true;
+      /** The model's JSON text. Untrusted. */
+      text: string;
+      /** The model that served the request, as the provider reported it. */
+      model: string;
+      requestId: string | null;
+    }
+  | {
+      ok: false;
+      /** One of PLANNER_ERROR. PLANNER_INVALID means the call worked but produced no usable text. */
+      errorCode: string;
+      /** For PLANNER_INVALID: why, in words that contain no model output. */
+      reason?: string;
+    };
+
+/** One model backend. It makes a single request and reports the raw text or a stable error code. */
+export interface DraftProvider {
+  /** Short stable name for traces and logs, for example `anthropic`. */
+  readonly name: string;
+  draft(request: DraftRequest): Promise<DraftCallResult>;
 }

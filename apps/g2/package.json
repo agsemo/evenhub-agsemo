@@ -15,8 +15,9 @@
     "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "simulate": "evenhub-simulator http://localhost:5173",
     "smoke": "node scripts/smoke.ts",
-    "pack": "npm run build && node scripts/stamp-manifest.ts && node scripts/scan-bundle.ts && evenhub pack .build/app.json dist --sdk-ver 0.0.16 -o agsemo.ehpk",
+    "pack": "npm run build && node scripts/stamp-manifest.ts && node scripts/scan-bundle.ts && evenhub pack .build/app.json dist --sdk-ver 0.0.16 -o agsemo.ehpk && node scripts/verify-ehpk.ts --sdk-ver 0.0.16 && node scripts/scan-bundle.ts dist .build/app.json agsemo.ehpk",
     "scan:bundle": "node scripts/scan-bundle.ts",
+    "verify:package": "node scripts/verify-ehpk.ts --sdk-ver 0.0.16",
     "smoke:ui": "node scripts/smoke-ui.ts"
   },
   "dependencies": {

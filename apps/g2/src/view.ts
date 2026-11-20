@@ -4,7 +4,7 @@
 // Only these symbols are used for status and controls: ● ○ ■ □ ▶ ◀ ━. The check mark is never used.
 
 import type { AppState } from './machine.ts';
-import { MAX_LIST_ROWS, confirmable, detailPageCount, draftWaiting, inboxRows, previewPageCount } from './machine.ts';
+import { AI_DRAFT_LABEL, MAX_LIST_ROWS, confirmable, detailPageCount, draftWaiting, inboxRows, previewPageCount, replyRows } from './machine.ts';
 import { receiptHeadline, receiptStepLine } from './format.ts';
 import { detailPages, previewPages } from './pages.ts';
 import { recIndicator } from './recording.ts';
@@ -145,8 +145,8 @@ export function buildView(state: AppState): ViewSpec {
     }
 
     case 'templates': {
-      const templates = state.detail?.templates ?? [];
-      return listView(title(state, 'reply'), templates.slice(0, MAX_LIST_ROWS).map((t) => listItem(t.label)), 'Click: preview ━ Double click: back');
+      const rows = replyRows(state.detail);
+      return listView(title(state, 'reply'), rows.map((row) => listItem(row.kind === 'ai' ? AI_DRAFT_LABEL : row.template.label)), 'Click: preview ━ Double click: back');
     }
 
     case 'targets': {
@@ -186,5 +186,8 @@ export function buildView(state: AppState): ViewSpec {
 
     case 'notice':
       return textView(title(state, 'note'), screen.text, 'Click: continue');
+
+    case 'due_choice':
+      return textView(title(state, 'due date'), screen.text, 'Click: no due date ━ Double click: back');
   }
 }

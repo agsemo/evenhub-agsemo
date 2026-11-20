@@ -548,3 +548,110 @@ test('a long press delivered right after the preview text changed does not confi
   await send(r, LONG_PRESS(r.bridge), 1_000);
   assert.deepEqual(r.server.confirmed, [{ revision: 2, hash: 'c'.repeat(64), nonce: 'nonce_2' }]);
 });
+
+// --- AI draft entry (#22 #24) -----------------------------------------------------------------------------------
+
+/** Boots a paired device and walks to the reply list of the first item. */
+async function toReplyList(r: Rig): Promise<void> {
+  await start(r);
+  await send(r, r.bridge.click()); // root -> inbox
+  await send(r, r.bridge.listClick(0)); // open the first item
+  await send(r, r.bridge.click()); // detail -> templates
+}
+
+test('#22 the reply list offers AI draft first only when the server says it is available', async () => {
+  const plain = rig({ token: 'dev_token_for_tests_only' });
+  await toReplyList(plain);
+  assert.deepEqual(plain.bridge.list, ['Got it, add a task', 'Received']);
+
+  const ai = rig({ token: 'dev_token_for_tests_only' });
+  ai.server.itemDetail = { ...ai.server.itemDetail, aiDraft: true };
+  await toReplyList(ai);
+  assert.deepEqual(ai.bridge.list, ['AI draft', 'Got it, add a task', 'Received']);
+});
+
+test('#22 choosing AI draft sends one AI_DRAFT turn with no text and opens the AI preview, and nothing is confirmed', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.itemDetail = { ...r.server.itemDetail, aiDraft: true };
+  r.server.nextProposal = proposal({ draft: { source: 'AI', claims: [{ text: 'Wanted by Friday', evidenceRef: 'ev_1', assumption: false }] } });
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  assert.deepEqual(r.server.turns, [{ kind: 'AI_DRAFT', itemId: 'item_1' }]);
+  assert.match(r.bridge.header(), /Review 1\/\d · AI draft/);
+  assert.match(r.bridge.body(), /Written by AI/);
+  assert.match(r.bridge.body(), /Wanted by Friday/);
+  assert.equal(r.server.confirmed.length, 0);
+  // A click only turns the page, as for any draft. Nothing is sent from here without the long press on the last page.
+  await send(r, r.bridge.click());
+  assert.equal(r.server.confirmed.length, 0);
+  assert.match(r.bridge.body(), /To: /);
+});
+
+test('#25 AC1 when the AI draft failed the glasses show a short notice and then the reply list', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.itemDetail = { ...r.server.itemDetail, aiDraft: true };
+  r.server.aiDraftResult = 'failed';
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  assert.match(r.bridge.body(), /The AI draft did not work\. Pick a reply from the list\./);
+  assert.equal(r.server.confirmed.length, 0);
+  await send(r, r.bridge.click());
+  assert.match(r.bridge.header(), /reply/);
+  assert.deepEqual(r.bridge.list, ['AI draft', 'Got it, add a task', 'Received']);
+
+  // The manual path works from here.
+  await send(r, r.bridge.listClick(2));
+  assert.deepEqual(r.server.turns.at(-1), { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'received', targetRef: 'tgt_1' });
+  assert.match(r.bridge.header(), /Review/);
+});
+
+test('#25 over the daily limit the glasses say so and keep the reply list', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.itemDetail = { ...r.server.itemDetail, aiDraft: true };
+  r.server.aiDraftResult = 'rate_limited';
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  assert.match(r.bridge.body(), /daily AI limit is used up/);
+  await send(r, r.bridge.click());
+  assert.ok(r.bridge.list.includes('Received'));
+});
+
+test('#22 the AI draft request and its answer are not logged', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.itemDetail = { ...r.server.itemDetail, aiDraft: true };
+  r.server.nextProposal = proposal({ draft: { source: 'AI', claims: [{ text: 'SECRET-CLAIM-TEXT', evidenceRef: null, assumption: true }] } });
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  const logged = r.logs.join('\n');
+  assert.ok(!logged.includes('SECRET-CLAIM-TEXT'));
+  assert.ok(!logged.includes('dev_token_for_tests_only'));
+});
+
+// --- "no due date" (#27) ----------------------------------------------------------------------------------------
+
+test('#27 a task turn that needs a due answer asks on the glasses, and one click sends "no due date" and opens a draft to confirm', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.dueQuestion = true;
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  assert.match(r.bridge.body(), /Due: needs clarification/);
+  assert.match(r.bridge.footer(), /Click: no due date/);
+  assert.deepEqual(r.server.turns, [{ kind: 'TEMPLATE', itemId: 'item_1', templateId: 'ack_and_task', targetRef: 'tgt_1' }]);
+  assert.equal(r.server.confirmed.length, 0);
+
+  await send(r, r.bridge.click());
+  assert.deepEqual(r.server.turns.at(-1), { kind: 'TEMPLATE', itemId: 'item_1', templateId: 'ack_and_task', targetRef: 'tgt_1', noDueDate: true });
+  assert.equal(r.server.turns.length, 2);
+  assert.match(r.bridge.header(), /Review/);
+  assert.equal(r.server.confirmed.length, 0, 'the choice is not a confirmation');
+});
+
+test('#27 backing out of the due question sends nothing more', async () => {
+  const r = rig({ token: 'dev_token_for_tests_only' });
+  r.server.dueQuestion = true;
+  await toReplyList(r);
+  await send(r, r.bridge.listClick(0));
+  await send(r, r.bridge.sys(OsEventTypeList.DOUBLE_CLICK_EVENT));
+  assert.equal(r.server.turns.length, 1);
+  assert.equal(r.server.confirmed.length, 0);
+});

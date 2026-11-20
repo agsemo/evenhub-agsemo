@@ -1,15 +1,6 @@
 import type { ProposalDue } from '../../../../contracts/agsemo.types.ts';
-import { instantToLocalDue, zoneOffsetMs } from '../../core/proposal.ts';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function utcOffsetLabel(offsetMs: number): string {
-  const sign = offsetMs < 0 ? '-' : '+';
-  const minutes = Math.abs(Math.round(offsetMs / 60_000));
-  const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
-  const mm = String(minutes % 60).padStart(2, '0');
-  return `UTC${sign}${hh}:${mm}`;
-}
+import { formatDueLabel } from '../../core/due.ts';
+import type { ItemDue } from '../../core/due.ts';
 
 /**
  * The due line of a preview. A missing due date is stated plainly, a present one shows the full
@@ -17,9 +8,20 @@ function utcOffsetLabel(offsetMs: number): string {
  */
 export function describeDue(due: ProposalDue | null): string {
   if (due === null) return 'No due date will be set';
-  const local = instantToLocalDue(due.at, due.timezone);
-  const [date, time] = local.split('T') as [string, string];
-  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
-  const offset = utcOffsetLabel(zoneOffsetMs(Date.parse(due.at), due.timezone));
-  return `Due: ${MONTHS[month - 1]} ${day}, ${year}, ${time.slice(0, 5)} ${offset} (${due.timezone})`;
+  return `Due: ${formatDueLabel(due.at, due.timezone)}`;
+}
+
+/**
+ * The due line of an item card. A due date that could not be resolved says so, so the user sees that
+ * nothing was guessed. `timezone` is the zone the date is shown in.
+ */
+export function describeItemDue(due: ItemDue, timezone: string): string {
+  switch (due.status) {
+    case 'NONE':
+      return 'No due date';
+    case 'NEEDS_CLARIFICATION':
+      return 'Due: needs clarification';
+    case 'SET':
+      return describeDue({ at: due.at, timezone });
+  }
 }

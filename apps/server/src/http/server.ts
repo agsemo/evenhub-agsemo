@@ -61,6 +61,11 @@ export function createRequestHandler(options: RequestHandlerOptions): (req: Inco
     let routeLabel = 'unmatched';
     try {
       cors.apply(req, res);
+      const refusedOrigin = cors.refusedOrigin(req);
+      if (refusedOrigin !== null) {
+        // The G2 WebView origin is not known in advance: this line is how the owner reads it for ALLOWLISTED_ORIGINS.
+        logger.warn('http.origin_refused', { origin: refusedOrigin, preflight: cors.isPreflight(req), method: req.method ?? 'GET' });
+      }
       if (cors.isPreflight(req)) {
         if (!cors.preflight(req, res)) throw new ApiError('FORBIDDEN_ORIGIN', 'origin is not allowed');
         return 'preflight';

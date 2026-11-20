@@ -145,6 +145,10 @@ export interface InboxItemDto {
   dueAt: IsoTimestamp | null;
   /** IANA timezone for showing dueAt. */
   timezone: string;
+  /** NEEDS_CLARIFICATION: no due date is stored yet and a task needs an explicit "no due date". */
+  dueStatus?: 'NONE' | 'SET' | 'NEEDS_CLARIFICATION';
+  /** The due line of the card, built by the server: an absolute date with zone, or why there is none. */
+  dueLabel?: string;
   receivedAt: IsoTimestamp;
   status: WorkItemStatus;
   activeProposalId: string | null;
@@ -191,6 +195,11 @@ export interface ItemDetailResponse {
   notionTasks: NotionTaskDto[];
   targets: TargetDto[];
   templates: ReplyTemplateDto[];
+  /**
+   * True when the server can draft a reply with a language model. The client offers the "AI draft"
+   * entry only then. Absent or false means templates only.
+   */
+  aiDraft?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,8 +207,26 @@ export interface ItemDetailResponse {
 // ---------------------------------------------------------------------------
 
 export type TurnRequest =
-  | { kind: 'TEMPLATE'; itemId: string; templateId: string; targetRef?: string }
-  | { kind: 'TEXT'; itemId: string; text: string };
+  | {
+      kind: 'TEMPLATE';
+      itemId: string;
+      templateId: string;
+      targetRef?: string;
+      /** The user confirmed that the task gets no due date. Required when the item's due needs clarification. */
+      noDueDate?: boolean;
+    }
+  | { kind: 'TEXT'; itemId: string; text: string; noDueDate?: boolean }
+  | {
+      /**
+       * Ask the planner for a reply and a task. No free text is needed: `userIntent` may be empty or a
+       * short phrase such as "say yes, by Friday". The draft is untrusted and goes through the same
+       * validation and confirmation as a template.
+       */
+      kind: 'AI_DRAFT';
+      itemId: string;
+      userIntent?: string;
+      noDueDate?: boolean;
+    };
 
 export interface ProposalDto {
   id: string;
@@ -220,13 +247,27 @@ export interface ProposalDto {
   dueLabel?: string;
   targets: TargetDto[];
   receiptId: string | null;
+  /** Present when a language model wrote the text. Informational: the steps above are what is executed. */
+  draft?: ProposalDraftInfo;
   /** Changes whenever state or revision changes. Also sent as ETag. */
   version: string;
 }
 
+/** What the model based the draft on. Each claim has a supporting snippet or is marked as an assumption. */
+export interface ProposalDraftInfo {
+  source: 'AI';
+  claims: { text: string; evidenceRef: string | null; assumption: boolean }[];
+}
+
+/** Why an AI draft did not produce a proposal. The client falls back to the reply templates. */
+export type DraftFailureReason = 'INVALID_OUTPUT' | 'REFUSED' | 'UNAVAILABLE' | 'NOT_CONFIGURED';
+
 export type TurnResponse =
   | { status: 'PROPOSAL'; proposal: ProposalDto }
-  | { status: 'NEEDS_CLARIFICATION'; question: string };
+  /** `field: 'DUE'` marks a question about the due date, which the user may answer with `noDueDate: true`. */
+  | { status: 'NEEDS_CLARIFICATION'; question: string; field?: 'DUE' }
+  /** The model produced nothing usable. Nothing was proposed or sent: use a template. */
+  | { status: 'DRAFT_FAILED'; reason: DraftFailureReason; message: string; fallback: 'TEMPLATES' };
 
 /** Audio is a 16 kHz mono 16-bit WAV, base64 encoded, at most about 15 seconds. */
 export interface AudioTurnRequest {

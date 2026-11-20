@@ -1,17 +1,23 @@
 import { STEP_ORDER } from '../../../../contracts/agsemo.types.ts';
-import type { ActionProposal, CandidatePlan, ProposalState } from '../../../../contracts/agsemo.types.ts';
+import type { ActionProposal, CandidateNotionTask, CandidatePlan, ProposalState } from '../../../../contracts/agsemo.types.ts';
 import type {
   AudioTurnRequest,
   AudioTurnResponse,
   ConfirmRequest,
   ConfirmResponse,
+  DraftFailureReason,
+  ProposalDraftInfo,
   ProposalDto,
   TurnRequest,
   TurnResponse,
 } from '../../../../contracts/api.types.ts';
 import { canonicalize, computeProposalHash } from '../../../../src/agsemo/core/canonical.ts';
+import { describeClarification } from '../../../../src/agsemo/core/due.ts';
+import type { DueClarificationReason } from '../../../../src/agsemo/core/due.ts';
 import { ApiError } from '../../../../src/agsemo/core/errors.ts';
 import { newId, newNonce } from '../../../../src/agsemo/core/ids.ts';
+import { PLANNER_ERROR } from '../../../../src/agsemo/core/ports.ts';
+import type { PlannerClaim, PlannerTrace } from '../../../../src/agsemo/core/ports.ts';
 import { buildOutboxPayload, OutboxPayloadError, serializeOutboxPayload } from '../../../../src/agsemo/core/outbox-payload.ts';
 import {
   buildProposal,
@@ -28,6 +34,7 @@ import {
   getReplyTemplate,
   inspectWav,
   MAX_AUDIO_BASE64_CHARS,
+  MAX_PLANNER_EVIDENCE,
   MAX_TEXT_INTENT,
   MAX_WAV_BYTES,
   planFromTemplate,
@@ -46,12 +53,11 @@ const HASH = /^[0-9a-f]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 /**
- * Drafted turns per owner and UTC day. A text turn costs one unit and so does a voice turn, however
- * many provider calls it makes. The unit is taken before the first provider call and handed back when
- * no provider was reached. The count lives in memory and starts again after a restart.
+ * Drafted turns per owner and UTC day (PLANNER_DAILY_TURNS, 30 by default). A text, AI or voice turn costs one
+ * unit however many provider calls it makes. The unit is taken before the first provider call and handed back
+ * when no provider was reached. The count lives in the database, so a restart does not reset it.
  */
-const AI_TURNS_PER_DAY = 30;
-const MAX_EVIDENCE_FOR_PLANNER = 12;
+const USAGE_RETENTION_DAYS = 7;
 
 interface ProposalRow {
   id: string;
@@ -72,11 +78,21 @@ interface ProposalRow {
   confirmed_by_session_id: string | null;
   updated_at: string;
   purged_at: string | null;
+  planner_trace_json: string | null;
+  draft_claims_json: string | null;
 }
 
 const COLUMNS = `id, owner_id, workspace_id, work_item_id, created_by_session_id, revision, state, policy_version,
   canonical_hash, nonce, nonce_used_at, snapshot_json, created_at, expires_at, confirmed_at,
-  confirmed_by_session_id, updated_at, purged_at`;
+  confirmed_by_session_id, updated_at, purged_at, planner_trace_json, draft_claims_json`;
+
+/** How a plan was drafted by the planner. Absent for a template. */
+interface DraftMeta {
+  trace: PlannerTrace | null;
+  claims: PlannerClaim[];
+  /** Server-written question for a plan that needs clarification. */
+  question: string | null;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,6 +100,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function badRequest(message: string): ApiError {
   return new ApiError('BAD_REQUEST', message);
+}
+
+function parseNoDueDate(value: Record<string, unknown>): boolean {
+  if (value.noDueDate === undefined) return false;
+  if (typeof value.noDueDate !== 'boolean') throw badRequest('noDueDate must be a boolean');
+  return value.noDueDate;
 }
 
 function parseTurnRequest(value: unknown): TurnRequest {
@@ -94,15 +116,31 @@ function parseTurnRequest(value: unknown): TurnRequest {
     if (value.targetRef !== undefined && (typeof value.targetRef !== 'string' || !TARGET_REF.test(value.targetRef))) {
       throw badRequest('targetRef is invalid');
     }
-    return value.targetRef === undefined
-      ? { kind: 'TEMPLATE', itemId: value.itemId, templateId: value.templateId }
-      : { kind: 'TEMPLATE', itemId: value.itemId, templateId: value.templateId, targetRef: value.targetRef };
+    const noDueDate = parseNoDueDate(value);
+    return {
+      kind: 'TEMPLATE',
+      itemId: value.itemId,
+      templateId: value.templateId,
+      ...(value.targetRef === undefined ? {} : { targetRef: value.targetRef }),
+      ...(noDueDate ? { noDueDate } : {}),
+    };
   }
   if (value.kind === 'TEXT') {
     if (typeof value.text !== 'string') throw badRequest('text must be a string');
-    return { kind: 'TEXT', itemId: value.itemId, text: value.text };
+    const noDueDate = parseNoDueDate(value);
+    return { kind: 'TEXT', itemId: value.itemId, text: value.text, ...(noDueDate ? { noDueDate } : {}) };
   }
-  throw badRequest('kind must be TEMPLATE or TEXT');
+  if (value.kind === 'AI_DRAFT') {
+    if (value.userIntent !== undefined && typeof value.userIntent !== 'string') throw badRequest('userIntent must be a string');
+    const noDueDate = parseNoDueDate(value);
+    return {
+      kind: 'AI_DRAFT',
+      itemId: value.itemId,
+      ...(value.userIntent === undefined ? {} : { userIntent: value.userIntent }),
+      ...(noDueDate ? { noDueDate } : {}),
+    };
+  }
+  throw badRequest('kind must be TEMPLATE, TEXT or AI_DRAFT');
 }
 
 function parseConfirmRequest(value: unknown): ConfirmRequest {
@@ -114,6 +152,10 @@ function parseConfirmRequest(value: unknown): ConfirmRequest {
   return { revision, hash, nonce };
 }
 
+function dueQuestion(reason: DueClarificationReason): string {
+  return `Due: needs clarification. ${describeClarification(reason)} Confirm "no due date" to add the task without one.`;
+}
+
 function clarificationQuestion(flags: readonly string[]): string {
   if (flags.includes('RECIPIENT_UNCLEAR')) return 'Which chat should receive the reply?';
   if (flags.includes('DUE_UNCLEAR')) return 'What due date should the task have?';
@@ -123,7 +165,6 @@ function clarificationQuestion(flags: readonly string[]): string {
 
 export function createProposalService(deps: ProposalDeps): ProposalService {
   const { db, clock, logger, config, consent, directory, workItems, planner, transcriber } = deps;
-  const aiTurns = new Map<string, { day: string; count: number }>();
 
   // -------------------------------------------------------------------------
   // Reading and presenting
@@ -157,6 +198,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     const snapshot = parseSnapshot(row);
     const confirmable = row.state === 'AWAITING_CONFIRMATION' && !isExpired(row.expires_at, clock.nowMs());
     const task = snapshot.steps.find((step) => step.type === 'notion.create_task');
+    const draft = draftInfo(row);
     return {
       id: row.id,
       workItemId: row.work_item_id,
@@ -170,8 +212,20 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       ...(task === undefined || task.type !== 'notion.create_task' ? {} : { dueLabel: describeDue(task.due) }),
       targets: snapshot.resolvedTargets.map((target) => ({ targetRef: target.targetRef, label: target.label })),
       receiptId: isConfirmedState(row.state) ? row.id : null,
+      ...(draft === null ? {} : { draft }),
       version: `${row.revision}.${row.state}`,
     };
+  }
+
+  /** The claims of an AI draft, for the preview. Gone once the content is purged. */
+  function draftInfo(row: ProposalRow): ProposalDraftInfo | null {
+    if (row.draft_claims_json === null || row.snapshot_json === null) return null;
+    try {
+      const claims = JSON.parse(row.draft_claims_json) as PlannerClaim[];
+      return { source: 'AI', claims: claims.map((claim) => ({ text: claim.text, evidenceRef: claim.evidenceRef, assumption: claim.assumption })) };
+    } catch {
+      return null;
+    }
   }
 
   function setState(id: string, from: readonly ProposalState[], to: ProposalState): number {
@@ -227,22 +281,38 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     refund(): void;
   }
 
-  /** Takes one unit of today's budget before any provider is called. Throws RATE_LIMITED when none is left. */
+  /**
+   * Takes one unit of today's budget before any provider is called. Throws RATE_LIMITED when none is left.
+   * The check and the increment are one statement inside one transaction, so parallel requests cannot spend
+   * more than the limit and a restart does not reset it.
+   */
   function reserveAiTurn(ownerId: string, what: string): Reservation {
     const day = clock.now().toISOString().slice(0, 10);
-    let entry = aiTurns.get(ownerId);
-    if (entry === undefined || entry.day !== day) {
-      entry = { day, count: 0 };
-      aiTurns.set(ownerId, entry);
-    }
-    if (entry.count >= AI_TURNS_PER_DAY) throw new ApiError('RATE_LIMITED', `the daily limit of ${what} is used up`);
-    entry.count += 1;
-    const held = entry;
+    const limit = config.planner.dailyTurns;
+    const nowIso = clock.now().toISOString();
+    const taken = transaction(db, () => {
+      const cutoff = new Date(clock.nowMs() - USAGE_RETENTION_DAYS * 86_400_000).toISOString().slice(0, 10);
+      db.prepare('DELETE FROM ai_turn_usage WHERE day < ?').run(cutoff);
+      const bumped = db
+        .prepare(
+          `INSERT INTO ai_turn_usage (owner_id, day, turns, updated_at) VALUES (?, ?, 1, ?)
+           ON CONFLICT (owner_id, day) DO UPDATE SET turns = turns + 1, updated_at = excluded.updated_at
+           WHERE turns < ?`,
+        )
+        .run(ownerId, day, nowIso, limit);
+      return Number(bumped.changes) === 1;
+    });
+    if (!taken) throw new ApiError('RATE_LIMITED', `the daily limit of ${what} is used up`);
     let open = true;
     return {
       refund() {
-        if (open && held.count > 0) held.count -= 1;
+        if (!open) return;
         open = false;
+        db.prepare('UPDATE ai_turn_usage SET turns = turns - 1, updated_at = ? WHERE owner_id = ? AND day = ? AND turns > 0').run(
+          clock.now().toISOString(),
+          ownerId,
+          day,
+        );
       },
     };
   }
@@ -269,7 +339,8 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     itemId: string,
     plan: CandidatePlan,
     sourceRevision: number,
-    defaultDueAt: string | null = null,
+    noDueDate = false,
+    meta: DraftMeta | null = null,
   ): TurnResponse {
     const owner = ownerContext(auth);
     const checked = validateCandidatePlan(plan);
@@ -278,8 +349,16 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       return { status: 'NEEDS_CLARIFICATION', question: clarificationQuestion([]) };
     }
     if (plan.needsClarification) {
-      return { status: 'NEEDS_CLARIFICATION', question: clarificationQuestion(plan.ambiguityFlags) };
+      // Only a plan that is stuck on the due date alone may be answered with "no due date".
+      const dueOnly = !noDueDate && plan.ambiguityFlags.length === 1 && plan.ambiguityFlags[0] === 'DUE_UNCLEAR';
+      return {
+        status: 'NEEDS_CLARIFICATION',
+        question: meta?.question ?? clarificationQuestion(plan.ambiguityFlags),
+        ...(dueOnly ? { field: 'DUE' as const } : {}),
+      };
     }
+    const traceJson = meta?.trace == null ? null : JSON.stringify(meta.trace);
+    const claimsJson = meta === null ? null : JSON.stringify(meta.claims);
 
     return transaction(db, () => {
       const nowIso = clock.now().toISOString();
@@ -294,6 +373,27 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           throw new ApiError('TARGET_UNKNOWN', 'the reply target is not one of the destinations issued for this item');
         }
       }
+
+      // The due date of the task. The item's resolved due is an instant and goes into the proposal as that
+      // instant. A due that could not be resolved, or has passed since, needs an explicit "no due date":
+      // a task never silently gets one that was guessed or moved.
+      const taskStep = plan.steps.find((step): step is CandidateNotionTask => step.type === 'notion.create_task');
+      let defaultDueAt: string | null = null;
+      if (taskStep !== undefined && !noDueDate && taskStep.due === null) {
+        const due = record.due;
+        if (due.status === 'NEEDS_CLARIFICATION') {
+          return { status: 'NEEDS_CLARIFICATION', question: dueQuestion(due.reason), field: 'DUE' } as TurnResponse;
+        }
+        if (due.status === 'SET') {
+          if (Date.parse(due.at) <= clock.nowMs()) {
+            return { status: 'NEEDS_CLARIFICATION', question: dueQuestion('TIME_PASSED'), field: 'DUE' } as TurnResponse;
+          }
+          defaultDueAt = due.at;
+        }
+      }
+      const effectivePlan: CandidatePlan = noDueDate
+        ? { ...plan, steps: plan.steps.map((step) => (step.type === 'notion.create_task' ? { ...step, due: null } : step)) }
+        : plan;
 
       // After a PARTIAL outcome the task exists. The follow-up may only send the reply.
       if (plan.steps.some((step) => step.type === 'notion.create_task') && hasCreatedTask(db, record.row.id)) {
@@ -319,7 +419,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           workspaceId: auth.principal.workspaceId,
           workItemId: record.row.id,
           revision: existing === undefined ? 1 : existing.revision + 1,
-          plan,
+          plan: effectivePlan,
           sourceRevisions: [record.sourceRef],
           targets: record.targets,
           ownerDisplayName: owner.displayName ?? '',
@@ -346,8 +446,9 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       if (existing === undefined) {
         db.prepare(
           `INSERT INTO proposals (id, owner_id, workspace_id, work_item_id, created_by_session_id, revision, state,
-             policy_version, canonical_hash, nonce, snapshot_json, created_at, expires_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'AWAITING_CONFIRMATION', ?, ?, ?, ?, ?, ?, ?)`,
+             policy_version, canonical_hash, nonce, snapshot_json, created_at, expires_at, updated_at,
+             planner_trace_json, draft_claims_json)
+           VALUES (?, ?, ?, ?, ?, ?, 'AWAITING_CONFIRMATION', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           proposal.id,
           proposal.ownerId,
@@ -362,15 +463,18 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           nowIso,
           proposal.expiresAt,
           nowIso,
+          traceJson,
+          claimsJson,
         );
-        logger.info('proposal.created', { proposalId: proposal.id, revision: proposal.revision });
+        logger.info('proposal.created', { proposalId: proposal.id, revision: proposal.revision, drafted: meta === null ? 'template' : 'ai' });
       } else if (proposalFingerprint(proposal) === proposalFingerprint(parseSnapshot(existing))) {
         // Same content: the user keeps the proposal they already saw.
         return { status: 'PROPOSAL', proposal: toDto(existing) } as TurnResponse;
       } else {
         db.prepare(
           `UPDATE proposals SET revision = ?, policy_version = ?, canonical_hash = ?, nonce = ?, nonce_used_at = NULL,
-             snapshot_json = ?, expires_at = ?, created_by_session_id = ?, updated_at = ?
+             snapshot_json = ?, expires_at = ?, created_by_session_id = ?, updated_at = ?,
+             planner_trace_json = ?, draft_claims_json = ?
            WHERE id = ? AND state IN ('DRAFT', 'AWAITING_CONFIRMATION')`,
         ).run(
           proposal.revision,
@@ -381,9 +485,11 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           proposal.expiresAt,
           sessionId,
           nowIso,
+          traceJson,
+          claimsJson,
           proposal.id,
         );
-        logger.info('proposal.revised', { proposalId: proposal.id, revision: proposal.revision });
+        logger.info('proposal.revised', { proposalId: proposal.id, revision: proposal.revision, drafted: meta === null ? 'template' : 'ai' });
       }
       return { status: 'PROPOSAL', proposal: toDto(readRow(proposal.id)!) } as TurnResponse;
     });
@@ -400,15 +506,40 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     return record.targets.length === 1 ? record.targets[0]!.targetRef : null;
   }
 
+  function draftFailed(reason: DraftFailureReason, message: string): TurnResponse {
+    return { status: 'DRAFT_FAILED', reason, message, fallback: 'TEMPLATES' };
+  }
+
   /**
-   * `held` is the budget unit a voice turn already took for its transcription. Without it the text
-   * turn takes its own and hands it back when the planner was never reached.
+   * The text an owner types or a transcript, cleaned. An AI draft may have none: the planner then drafts from
+   * the sources alone.
    */
-  async function textTurn(auth: AuthContext, record: WorkItemRecord, rawText: string, held: Reservation | null): Promise<TurnResponse> {
+  function cleanIntent(rawText: string, allowEmpty: boolean): string {
     const text = rawText.toWellFormed().normalize('NFC').trim();
-    if (text.length === 0 || Array.from(text).length > MAX_TEXT_INTENT || CONTROL.test(text)) {
-      throw new ApiError('VALIDATION_FAILED', `text must be 1 to ${MAX_TEXT_INTENT} characters without control characters`);
+    const tooLong = Array.from(text).length > MAX_TEXT_INTENT;
+    if ((text.length === 0 && !allowEmpty) || tooLong || CONTROL.test(text)) {
+      throw new ApiError('VALIDATION_FAILED', `text must be ${allowEmpty ? 'at most' : '1 to'} ${MAX_TEXT_INTENT} characters without control characters`);
     }
+    return text;
+  }
+
+  /**
+   * Asks the planner and stores what it drafted. `held` is the budget unit a voice turn already took for its
+   * transcription. It is kept even when the planner is not configured, because the speech provider already did
+   * its work. Without `held` the turn takes its own and hands it back when the planner was never reached.
+   *
+   * `mode` decides how a planner failure is told to the client. An AI draft always answers 200 with DRAFT_FAILED
+   * and a pointer to the templates. Typed and voice turns keep the older answers: a clarification when drafting
+   * is not enabled and 502 when the provider is down, but invalid output and refusals are DRAFT_FAILED for all.
+   */
+  async function draftTurn(
+    auth: AuthContext,
+    record: WorkItemRecord,
+    intent: string,
+    held: Reservation | null,
+    noDueDate: boolean,
+    mode: 'AI' | 'TEXT',
+  ): Promise<TurnResponse> {
     const own = held === null ? reserveAiTurn(auth.principal.id, 'drafted turns') : null;
     let reached = false;
     try {
@@ -416,7 +547,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
       const detail = await workItems.getItem(auth.principal.id, record.row.id);
       reached = true;
       const result = await planner.plan({
-        evidence: record.snippets.slice(0, MAX_EVIDENCE_FOR_PLANNER).map((snippet) => ({
+        evidence: record.snippets.slice(0, MAX_PLANNER_EVIDENCE).map((snippet) => ({
           ref: snippet.ref,
           // The planner needs no name: it is not part of what the consent notice lists.
           authorLabel: 'author',
@@ -432,22 +563,34 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           dueAt: task.dueAt,
           url: null,
         })),
-        userIntent: text,
+        userIntent: intent,
         now: clock.now().toISOString(),
         timezone: owner.timezone,
+        ...(noDueDate ? { noDueDate: true } : {}),
       });
       if (!result.ok) {
         if (result.errorCode === NOT_CONFIGURED) {
           reached = false;
+          if (mode === 'AI') return draftFailed('NOT_CONFIGURED', 'AI drafting is not enabled. Pick one of the reply templates.');
           return {
             status: 'NEEDS_CLARIFICATION',
             question: 'Free-text drafting is not enabled. Pick one of the reply templates.',
           };
         }
-        logger.warn('turn.planner_failed', { errorCode: result.errorCode });
+        // Only the code is logged: never what was asked or answered.
+        logger.warn('turn.planner_failed', { errorCode: result.errorCode, mode });
+        if (result.errorCode === PLANNER_ERROR.INVALID) {
+          return draftFailed('INVALID_OUTPUT', 'The AI draft was not usable. Pick one of the reply templates.');
+        }
+        if (result.errorCode === PLANNER_ERROR.REFUSED) {
+          return draftFailed('REFUSED', 'The AI could not draft this one. Pick one of the reply templates.');
+        }
+        if (mode === 'AI') return draftFailed('UNAVAILABLE', 'AI drafting is unavailable right now. Pick one of the reply templates.');
         throw new ApiError('PROVIDER_UNAVAILABLE', 'drafting is temporarily unavailable');
       }
-      return storePlan(auth, record.row.id, result.plan, record.row.source_revision);
+      const meta: DraftMeta = { trace: result.trace ?? null, claims: result.claims ?? [], question: result.question ?? null };
+      const response = storePlan(auth, record.row.id, result.plan, record.row.source_revision, noDueDate, meta);
+      return response;
     } finally {
       if (own !== null && !reached) own.refund();
     }
@@ -459,7 +602,10 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     const record = loadItem(auth, turn.itemId);
     requireConsent(auth);
 
-    if (turn.kind === 'TEXT') return textTurn(auth, record, turn.text, null);
+    if (turn.kind === 'TEXT') return draftTurn(auth, record, cleanIntent(turn.text, false), null, turn.noDueDate === true, 'TEXT');
+    if (turn.kind === 'AI_DRAFT') {
+      return draftTurn(auth, record, cleanIntent(turn.userIntent ?? '', true), null, turn.noDueDate === true, 'AI');
+    }
 
     const template = getReplyTemplate(turn.templateId);
     if (template === null) throw new ApiError('VALIDATION_FAILED', 'unknown template');
@@ -467,12 +613,11 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
     if (targetRef === null) {
       return { status: 'NEEDS_CLARIFICATION', question: 'Which chat should receive the reply?' };
     }
-    // The item's explicit due is an instant. It goes into the proposal as that instant, not through local time.
     const plan = planFromTemplate(renderTemplate(template, record.summary), targetRef, {
       due: null,
       evidenceRefs: record.snippets.slice(0, 1).map((snippet) => snippet.ref),
     });
-    return storePlan(auth, record.row.id, plan, record.row.source_revision, record.row.due_at);
+    return storePlan(auth, record.row.id, plan, record.row.source_revision, turn.noDueDate === true);
   }
 
   function decodeAudio(request: unknown): { itemId: string; audio: Uint8Array } {
@@ -525,7 +670,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
         };
       }
       const intent = Array.from(transcript).slice(0, MAX_TEXT_INTENT).join('').replace(CONTROL, ' ');
-      return { transcript, result: await textTurn(auth, record, intent, reservation) };
+      return { transcript, result: await draftTurn(auth, record, intent, reservation, false, 'TEXT') };
     } finally {
       // The audio exists only for this request.
       audio.fill(0);

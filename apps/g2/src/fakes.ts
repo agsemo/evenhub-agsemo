@@ -174,6 +174,12 @@ export class FakeServer {
   audioTurns: Array<{ itemId: unknown; mimeType: unknown; audioBase64: string }> = [];
   audioStatus: 'ok' | 'not_configured' = 'ok';
   rejectToken = false;
+  /** Bodies of POST /v1/turns, in order. */
+  turns: Array<Record<string, unknown>> = [];
+  /** What an AI draft turn answers: a proposal, DRAFT_FAILED, or the daily limit error. */
+  aiDraftResult: 'ok' | 'failed' | 'rate_limited' = 'ok';
+  /** When true, a turn without the explicit "no due date" is answered with a due question. */
+  dueQuestion = false;
 
   fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
@@ -230,6 +236,20 @@ export class FakeServer {
       return this.versioned(request, body.version, body);
     }
     if (method === 'POST' && path === '/v1/turns') {
+      this.turns.push(request.body ?? {});
+      if (this.dueQuestion && request.body?.noDueDate !== true) {
+        return this.json({
+          status: 'NEEDS_CLARIFICATION',
+          question: 'Due: needs clarification. That time has already passed. Confirm "no due date" to add the task without one.',
+          field: 'DUE',
+        });
+      }
+      if (request.body?.kind === 'AI_DRAFT') {
+        if (this.aiDraftResult === 'failed') {
+          return this.json({ status: 'DRAFT_FAILED', reason: 'INVALID_OUTPUT', message: 'The AI draft was not usable.', fallback: 'TEMPLATES' });
+        }
+        if (this.aiDraftResult === 'rate_limited') return this.error(429, 'RATE_LIMITED');
+      }
       this.proposalNow = this.nextProposal;
       this.hasActiveProposal = true;
       return this.json({ status: 'PROPOSAL', proposal: this.nextProposal });

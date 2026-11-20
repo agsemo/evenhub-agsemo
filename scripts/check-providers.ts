@@ -1,12 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import Anthropic from '@anthropic-ai/sdk';
 import Ajv2020Module from 'ajv/dist/2020.js';
 import plannerDraftSchema from '../contracts/planner-draft.schema.json' with { type: 'json' };
+import { buildMessagesParams, SERVER_SIDE_FALLBACK_BETA } from '../src/adapters/anthropic/index.ts';
 
 // Provider gate check. It sends only synthetic data, prints redacted request and response summaries, and ends
 // with one evidence line to paste into the gate issue. It never prints a key and never reads a key from argv.
 //
-//   planner: Anthropic Messages API (GET /v1/models, then one structured draft) or OpenRouter chat completions
+//   planner: Anthropic Messages API (GET /v1/models, then one structured draft through the official SDK with the
+//            request the server sends) or OpenRouter chat completions
 //   stt:     OpenAI transcription API or a self-hosted server with the same route, one synthetic 16 kHz mono WAV
 //
 // Exit codes: 0 every selected check passed, 1 a check failed, 2 NOT_RUN (missing configuration or input).
@@ -466,14 +469,83 @@ function textOfAnthropic(json: unknown): string | null {
   return parts.length > 0 ? parts.join('') : null;
 }
 
+/**
+ * The request of the draft check. It is the request the server sends (model, max_tokens, the server-side fallback
+ * beta, a cached system block, medium effort, json_schema output), with the synthetic prompt and the gate's schema.
+ */
 export function buildAnthropicDraftBody(model: string): Record<string, unknown> {
-  return {
+  return { ...buildMessagesParams({
     model,
-    max_tokens: 4096,
     system: PLANNER_SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: buildPlannerUserPrompt() }],
-    output_config: { format: { type: 'json_schema', schema: toProviderSchema(plannerDraftSchema) } },
-  };
+    user: buildPlannerUserPrompt(),
+    schema: toProviderSchema(plannerDraftSchema) as Record<string, unknown>,
+  }) };
+}
+
+/**
+ * One structured draft request through the SDK, logged the way `exchange` logs a plain request. The SDK is
+ * given the check's fetch, so a test can see the request on the wire, and it never retries or follows a redirect:
+ * the check records one request and one answer.
+ */
+async function sdkDraftExchange(
+  ctx: HttpContext,
+  base: string,
+  apiKey: string,
+  anthropicVersion: string,
+  body: Record<string, unknown>,
+  requestSummary: string,
+): Promise<Exchange> {
+  const label = 'structured draft';
+  ctx.log.push(`-> ${label}: POST ${ctx.redact(`${base}/v1/messages`)}`);
+  ctx.log.push(
+    `   headers: ${JSON.stringify(redactHeaders({ 'x-api-key': apiKey, 'anthropic-version': anthropicVersion, 'anthropic-beta': SERVER_SIDE_FALLBACK_BETA, 'content-type': 'application/json' }, ctx.redact))}`,
+  );
+  ctx.log.push(`   body: ${ctx.redact(requestSummary)}`);
+  const client = new Anthropic({
+    apiKey,
+    baseURL: base,
+    maxRetries: 0,
+    timeout: ctx.timeoutMs,
+    logLevel: 'off',
+    defaultHeaders: { 'anthropic-version': anthropicVersion },
+    fetchOptions: { redirect: 'error' },
+    fetch: (input, init) => ctx.deps.fetch(String(input), init ?? {}),
+  });
+  try {
+    const { data, request_id } = await client.beta.messages
+      .create(body as unknown as Parameters<typeof client.beta.messages.create>[0], { signal: AbortSignal.timeout(ctx.timeoutMs) })
+      .withResponse();
+    const text = JSON.stringify(data);
+    const requestId = request_id ?? null;
+    ctx.log.push(`<- ${label}: 200${requestId ? ` request-id=${ctx.redact(requestId)}` : ''}`);
+    ctx.log.push(`   body: ${preview(text, ctx.redact)}`);
+    return { status: 200, text, json: data, requestId };
+  } catch (error) {
+    if (error instanceof Anthropic.APIError && typeof error.status === 'number') {
+      const status = error.status;
+      const text = JSON.stringify(error.error ?? {});
+      const requestId = error.requestID ?? null;
+      ctx.log.push(`<- ${label}: ${status}${requestId ? ` request-id=${ctx.redact(requestId)}` : ''}`);
+      ctx.log.push(`   body: ${preview(text, ctx.redact)}`);
+      const transient = isTransientStatus(status);
+      throw new CheckFailure(
+        `${label}: HTTP ${status}${transient ? ' (transient, result inconclusive)' : ''} ${providerErrorText(error.error, text, ctx.redact)}`,
+        status === 401 || status === 403
+          ? 'check that the key is valid, has access to this endpoint and belongs to the intended project'
+          : transient
+            ? 'wait a moment and rerun'
+            : 'read the error above, fix the request or the account, then rerun',
+        transient,
+      );
+    }
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+    ctx.log.push(`<- ${label}: no response (${preview(reason, ctx.redact, 200)})`);
+    throw new CheckFailure(
+      `${label}: request did not complete, result inconclusive`,
+      'check network access, the base URL (redirects are refused on purpose) and the timeout, then rerun',
+      true,
+    );
+  }
 }
 
 function summarizeDraftRequest(model: unknown, maxTokens: unknown, system: string, schema: unknown): string {
@@ -539,11 +611,12 @@ async function checkAnthropic(env: Env, options: Options, ctx: HttpContext, base
   const body = buildAnthropicDraftBody(model);
   let result: Exchange;
   try {
-    result = await exchange(
+    result = await sdkDraftExchange(
       ctx,
-      'structured draft',
-      `${base}/v1/messages`,
-      { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) },
+      base,
+      apiKey,
+      options.anthropicVersion,
+      body,
       summarizeDraftRequest(model, body.max_tokens, PLANNER_SYSTEM_PROMPT, toProviderSchema(plannerDraftSchema)),
     );
   } catch (error) {

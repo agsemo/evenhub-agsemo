@@ -1,5 +1,6 @@
 # systemd unit for the agsemo API and worker: one Node process, one SQLite file on the persistent volume.
-# Install as /etc/systemd/system/agsemo.service. See deploy/README.md for the order of steps.
+# Install as /etc/systemd/system/agsemo.service. deploy/provision.sh does it (with the volume path rewritten when it
+# is not /var/lib/agsemo); deploy/README.md lists the manual order of steps.
 #
 # Paths assumed here, change them in this file if the layout differs:
 #   /opt/agsemo              checked-out code with production dependencies installed
@@ -34,9 +35,10 @@ RestartSec=3
 TimeoutStopSec=60
 KillSignal=SIGTERM
 
-# The service user owns the volume directory and nothing else.
-StateDirectory=agsemo
-StateDirectoryMode=0700
+# The service user may write to the volume directory and nowhere else. The directory is created by
+# deploy/provision.sh (or by hand, README step 9), owned by the service user, mode 0700. ReadWritePaths fails the start
+# when the path is missing, so an unmounted volume can never turn into writes on the root disk.
+ReadWritePaths=/var/lib/agsemo
 UMask=0077
 
 # Hardening. MemoryDenyWriteExecute is left off on purpose: the JavaScript engine needs executable memory.

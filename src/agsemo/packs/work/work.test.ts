@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { validateCandidatePlan } from '../../core/validate.ts';
 import {
   describeDue,
+  describeItemDue,
   getReplyTemplate,
   inspectWav,
   listReplyTemplates,
@@ -91,4 +92,21 @@ test('a rendered task title fits the outbox limit in UTF-16 units even for astra
   assert.ok(!/[\ud800-\udbff]$/.test(rendered.taskTitle!), 'no lone surrogate at the cut');
   assert.equal(rendered.taskTitle, renderTemplate(getReplyTemplate('ack_and_task')!, '\u{1F600}'.repeat(300)).taskTitle);
   assert.equal(renderTemplate(getReplyTemplate('ack_and_task')!, `${'a'.repeat(188)} ${'b'.repeat(50)}`).taskTitle!.endsWith(' '), false);
+});
+
+test('#27 AC3 the card line of an item is an absolute date with a zone, or says what is missing', () => {
+  assert.equal(describeItemDue({ status: 'NONE' }, 'Europe/Berlin'), 'No due date');
+  assert.equal(
+    describeItemDue({ status: 'NEEDS_CLARIFICATION', reason: 'TIME_PASSED', timezone: 'Europe/Berlin' }, 'Europe/Berlin'),
+    'Due: needs clarification',
+  );
+  assert.equal(
+    describeItemDue({ status: 'SET', at: '2026-11-23T15:00:00.000Z', timezone: 'Europe/Berlin' }, 'Europe/Berlin'),
+    'Due: Nov 23, 2026, 16:00 UTC+01:00 (Europe/Berlin)',
+  );
+  assert.equal(
+    describeItemDue({ status: 'SET', at: '2026-07-23T14:00:00.000Z', timezone: 'Europe/Berlin' }, 'America/New_York'),
+    'Due: Jul 23, 2026, 10:00 UTC-04:00 (America/New_York)',
+    'the card shows the zone it is asked to show',
+  );
 });

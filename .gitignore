@@ -7,6 +7,14 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
 *.ehpk
 data/
 .DS_Store

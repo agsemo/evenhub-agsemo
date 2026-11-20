@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createTestClock } from '../../../../src/agsemo/core/clock.ts';
+import { createLogger } from '../log.ts';
 import { startTestServer, TEST_ORIGIN } from '../testing.ts';
+import { MAX_LOGGED_ORIGIN_LENGTH, createCors } from './cors.ts';
 
 const FOREIGN = 'https://evil.example.test';
 
@@ -158,6 +161,84 @@ test('the app applies migrations on startup against an empty database', async ()
   try {
     const row = server.app.deps.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'proposals'").get() as { n: number };
     assert.equal(row.n, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+function captureLogger() {
+  const entries: { level: string; event: string; fields: Record<string, unknown> }[] = [];
+  const record = (level: string) => (event: string, fields?: Record<string, unknown>) => void entries.push({ level, event, fields: fields ?? {} });
+  return { entries, logger: { debug: record('debug'), info: record('info'), warn: record('warn'), error: record('error') } };
+}
+
+test('#8 a refused preflight logs the refused origin so the owner can read the real WebView origin', async () => {
+  const log = captureLogger();
+  const server = await startTestServer({ logger: log.logger });
+  try {
+    const webview = 'https://webview-origin.example.test:8443';
+    const refused = await fetch(`${server.baseUrl}/v1/turns`, {
+      method: 'OPTIONS',
+      headers: { Origin: webview, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' },
+    });
+    assert.equal(refused.status, 403);
+    const lines = log.entries.filter((entry) => entry.event === 'http.origin_refused');
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]!.level, 'warn');
+    assert.deepEqual(lines[0]!.fields, { origin: webview, preflight: true, method: 'OPTIONS' });
+  } finally {
+    await server.close();
+  }
+});
+
+test('#8 a plain request from an unlisted origin logs it too, an allowed origin and a missing Origin log nothing', async () => {
+  const log = captureLogger();
+  const server = await startTestServer({ logger: log.logger });
+  try {
+    await fetch(`${server.baseUrl}/healthz`, { headers: { Origin: FOREIGN } });
+    await fetch(`${server.baseUrl}/healthz`, { headers: { Origin: TEST_ORIGIN } });
+    await fetch(`${server.baseUrl}/healthz`);
+    await fetch(`${server.baseUrl}/v1/turns`, {
+      method: 'OPTIONS',
+      headers: { Origin: TEST_ORIGIN, 'Access-Control-Request-Method': 'POST' },
+    });
+    const lines = log.entries.filter((entry) => entry.event === 'http.origin_refused');
+    assert.deepEqual(lines.map((entry) => entry.fields), [{ origin: FOREIGN, preflight: false, method: 'GET' }]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('#8 the logged origin is capped in length and carries no control characters', async () => {
+  const log = captureLogger();
+  const server = await startTestServer({ logger: log.logger });
+  try {
+    const long = `https://${'a'.repeat(400)}.example.test`;
+    await fetch(`${server.baseUrl}/healthz`, { headers: { Origin: long } });
+    const logged = log.entries.find((entry) => entry.event === 'http.origin_refused')!.fields.origin as string;
+    assert.ok(logged.startsWith('https://aaaa'));
+    assert.ok(logged.length <= MAX_LOGGED_ORIGIN_LENGTH + 3, `length ${logged.length}`);
+    assert.ok(logged.endsWith('...'));
+
+    const cors = createCors([TEST_ORIGIN]);
+    assert.equal(cors.refusedOrigin({ headers: { origin: 'https://x.test\u0007\u001b[31m' } } as never), 'https://x.test??[31m');
+    assert.equal(cors.refusedOrigin({ headers: { origin: TEST_ORIGIN } } as never), null);
+    assert.equal(cors.refusedOrigin({ headers: {} } as never), null);
+  } finally {
+    await server.close();
+  }
+});
+
+test('#8 the real logger writes the refused origin as one JSON line without redacting it', async () => {
+  const lines: string[] = [];
+  const logger = createLogger({ level: 'info', clock: createTestClock(), write: (line) => void lines.push(line) });
+  const server = await startTestServer({ logger });
+  try {
+    await fetch(`${server.baseUrl}/healthz`, { headers: { Origin: 'https://webview.example.test' } });
+    const entry = lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((item) => item.event === 'http.origin_refused');
+    assert.ok(entry);
+    assert.equal(entry.origin, 'https://webview.example.test');
+    assert.equal(entry.level, 'warn');
   } finally {
     await server.close();
   }

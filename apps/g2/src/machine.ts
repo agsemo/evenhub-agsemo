@@ -14,6 +14,7 @@ import type {
   ItemDetailResponse,
   ProposalDto,
   ReceiptDto,
+  ReplyTemplateDto,
   TurnRequest,
 } from '../../../contracts/api.types.ts';
 import type { ApiFailureCode, ApiResult } from './api.ts';
@@ -29,7 +30,7 @@ import { clipToLines } from './text.ts';
 
 export type BackTo = 'root' | 'inbox' | 'detail' | 'templates' | 'preview';
 
-export type BusyStage = 'load' | 'open_item' | 'open_proposal' | 'draft' | 'voice' | 'confirm_check';
+export type BusyStage = 'load' | 'open_item' | 'open_proposal' | 'draft' | 'ai_draft' | 'voice' | 'confirm_check';
 
 export type Screen =
   | { kind: 'boot' }
@@ -50,7 +51,13 @@ export type Screen =
   | { kind: 'preview'; page: number }
   | { kind: 'confirming'; seq: number }
   | { kind: 'receipt'; receiptId: string }
-  | { kind: 'notice'; text: string; next: BackTo; itemId: string | null };
+  | { kind: 'notice'; text: string; next: BackTo; itemId: string | null }
+  /**
+   * The server could not settle the due date of the task and says so. A click is the explicit "no due
+   * date": the same request goes out again with that choice, and the draft it returns is still reviewed
+   * and confirmed on its own. Leaving the screen sends nothing.
+   */
+  | { kind: 'due_choice'; text: string; itemId: string; request: TurnRequest };
 
 export interface RecordingInfo {
   itemId: string;
@@ -75,6 +82,8 @@ export interface AppState {
   receipt: ReceiptDto | null;
   recording: RecordingInfo | null;
   seq: number;
+  /** The turn request in flight, kept so that a due question can be answered with the same request. */
+  lastTurn?: TurnRequest | null;
 }
 
 export type PollTarget =
@@ -128,6 +137,22 @@ interface Reduced {
 }
 
 export const MAX_LIST_ROWS = 20;
+
+/** Label of the first row of the reply list when the server can draft with AI. */
+export const AI_DRAFT_LABEL = 'AI draft';
+
+export type ReplyRow = { kind: 'ai' } | { kind: 'template'; template: ReplyTemplateDto };
+
+/**
+ * Rows of the reply list. The "AI draft" row comes first and only when the server said that drafting is
+ * available for this item. Without it the list is exactly the server's templates.
+ */
+export function replyRows(detail: ItemDetailResponse | null): ReplyRow[] {
+  if (detail === null) return [];
+  const rows: ReplyRow[] = detail.aiDraft === true ? [{ kind: 'ai' }] : [];
+  for (const template of detail.templates) rows.push({ kind: 'template', template });
+  return rows.slice(0, MAX_LIST_ROWS);
+}
 
 const CONFIRMED_STATES: ReadonlySet<string> = new Set([
   'CONFIRMED',
@@ -221,6 +246,8 @@ export function semanticKey(state: AppState): string {
       return `receipt:${screen.receiptId}:${state.receipt?.version ?? ''}`;
     case 'notice':
       return `notice:${screen.text}:${screen.next}`;
+    case 'due_choice':
+      return `due_choice:${screen.itemId}:${screen.text}`;
   }
 }
 
@@ -242,6 +269,8 @@ export function resumeItemId(state: AppState): string | null {
     case 'confirming':
       return state.proposal?.workItemId ?? null;
     case 'notice':
+      return screen.itemId;
+    case 'due_choice':
       return screen.itemId;
     default:
       return null;
@@ -300,7 +329,7 @@ function wantedTargets(state: AppState): PollTarget[] {
 /** What to poll every couple of seconds on the active screen, or null when nothing changes by itself. */
 export function pollPlan(state: AppState): PollTarget | null {
   const { screen } = state;
-  if (screen.kind === 'busy' || screen.kind === 'confirming' || screen.kind === 'notice') return null;
+  if (screen.kind === 'busy' || screen.kind === 'confirming' || screen.kind === 'notice' || screen.kind === 'due_choice') return null;
   if (screen.kind === 'receipt' && state.receipt !== null && RECEIPT_TERMINAL.has(state.receipt.outcome)) return null;
   return wantedTargets(state)[0] ?? null;
 }
@@ -390,8 +419,41 @@ function startTurn(state: AppState, itemId: string, templateId: string, targetRe
   const request: TurnRequest =
     targetRef === null ? { kind: 'TEMPLATE', itemId, templateId } : { kind: 'TEMPLATE', itemId, templateId, targetRef };
   return ok(
-    { ...state, seq, screen: { kind: 'busy', seq, stage: 'draft', label: 'Drafting reply...', back: 'templates', itemId } },
+    { ...state, seq, lastTurn: request, screen: { kind: 'busy', seq, stage: 'draft', label: 'Drafting reply...', back: 'templates', itemId } },
     [{ type: 'turn', seq, request }],
+  );
+}
+
+/** Asks the server for an AI draft. No text is sent: the draft comes from the request on the card. */
+function startAiDraft(state: AppState, itemId: string): Reduced {
+  const seq = state.seq + 1;
+  const request: TurnRequest = { kind: 'AI_DRAFT', itemId };
+  return ok(
+    { ...state, seq, lastTurn: request, screen: { kind: 'busy', seq, stage: 'ai_draft', label: 'AI is drafting...', back: 'templates', itemId } },
+    [{ type: 'turn', seq, request }],
+  );
+}
+
+/** The same request again, with the person's explicit "no due date". Never sent twice for one answer. */
+function resendWithoutDue(state: AppState, itemId: string, request: TurnRequest): Reduced {
+  const seq = state.seq + 1;
+  const retried: TurnRequest = { ...request, noDueDate: true };
+  const ai = request.kind === 'AI_DRAFT';
+  return ok(
+    {
+      ...state,
+      seq,
+      lastTurn: retried,
+      screen: {
+        kind: 'busy',
+        seq,
+        stage: ai ? 'ai_draft' : 'draft',
+        label: ai ? 'AI is drafting...' : 'Drafting reply...',
+        back: 'detail',
+        itemId,
+      },
+    },
+    [{ type: 'turn', seq, request: retried }],
   );
 }
 
@@ -598,7 +660,7 @@ function onInput(state: AppState, intent: Intent): Reduced {
       if (kind === 'scroll_up') return ok({ ...withNow, screen: { ...screen, page: Math.max(screen.page - 1, 0) } });
       if (kind === 'click') {
         if (draftWaiting(withNow)) return ok({ ...withNow, screen: { kind: 'preview', page: 0 } });
-        if (withNow.detail === null || withNow.detail.templates.length === 0) {
+        if (replyRows(withNow.detail).length === 0) {
           return notice(withNow, 'No replies are available for this item.', 'detail', screen.itemId);
         }
         return ok({ ...withNow, screen: { kind: 'templates', itemId: screen.itemId } });
@@ -615,8 +677,10 @@ function onInput(state: AppState, intent: Intent): Reduced {
     case 'templates': {
       if (kind === 'double_click') return goDetail(withNow, screen.itemId);
       if (kind !== 'click' || withNow.detail === null) return ok(withNow);
-      const template = intent.index === null ? undefined : withNow.detail.templates[intent.index];
-      if (template === undefined) return ok(withNow);
+      const row = intent.index === null ? undefined : replyRows(withNow.detail)[intent.index];
+      if (row === undefined) return ok(withNow);
+      if (row.kind === 'ai') return startAiDraft(withNow, screen.itemId);
+      const template = row.template;
       const targets = withNow.detail.targets;
       if (targets.length > 1) return ok({ ...withNow, screen: { kind: 'targets', itemId: screen.itemId, templateId: template.id } });
       return startTurn(withNow, screen.itemId, template.id, targets[0]?.targetRef ?? null);
@@ -676,6 +740,11 @@ function onInput(state: AppState, intent: Intent): Reduced {
 
     case 'notice':
       return kind === 'click' || kind === 'double_click' ? navigate(withNow, screen.next, screen.itemId) : ok(withNow);
+
+    case 'due_choice':
+      if (kind === 'double_click') return goDetail(withNow, screen.itemId);
+      if (kind === 'click') return resendWithoutDue(withNow, screen.itemId, screen.request);
+      return ok(withNow);
   }
 }
 
@@ -683,25 +752,64 @@ function onInput(state: AppState, intent: Intent): Reduced {
 // Everything else
 // ---------------------------------------------------------------------------
 
-function onTurnDone(state: AppState, seq: number, result: ApiResult<unknown>): Reduced {
-  const screen = state.screen;
-  if (screen.kind !== 'busy' || screen.seq !== seq || screen.stage !== 'draft') return ok(state);
-  if (isUnauthorized(result)) return toPairing(state);
-  if (!result.ok) return notice(state, errorText(result.code), 'detail', screen.itemId);
-  if (result.notModified) return ok(state);
-  const data = result.data as { status: string; proposal?: ProposalDto; question?: string };
-  return fromTurnResponse(state, data, screen.itemId);
+const AI_FAILED_TEXT = 'The AI draft did not work. Pick a reply from the list.';
+
+/** What to tell the person when the AI draft failed. The reply list follows, so a template is one click away. */
+function aiFailureText(code: ApiFailureCode): string {
+  switch (code) {
+    case 'RATE_LIMITED':
+      return 'The daily AI limit is used up. Pick a reply from the list.';
+    case 'NETWORK':
+    case 'TIMEOUT':
+      return 'The AI draft took too long. Pick a reply from the list.';
+    default:
+      return AI_FAILED_TEXT;
+  }
 }
 
-function fromTurnResponse(
-  state: AppState,
-  data: { status: string; proposal?: ProposalDto; question?: string },
-  itemId: string | null,
-): Reduced {
+function onTurnDone(state: AppState, seq: number, result: ApiResult<unknown>): Reduced {
+  const screen = state.screen;
+  if (screen.kind !== 'busy' || screen.seq !== seq || (screen.stage !== 'draft' && screen.stage !== 'ai_draft')) return ok(state);
+  if (isUnauthorized(result)) return toPairing(state);
+  if (!result.ok) {
+    if (screen.stage === 'ai_draft') {
+      // Anything that is about the item or the consent keeps its own message and leaves the card.
+      if (result.code === 'NOT_FOUND' || result.code === 'CONSENT_REQUIRED') return notice(state, errorText(result.code), 'detail', screen.itemId);
+      return notice(state, aiFailureText(result.code), 'templates', screen.itemId);
+    }
+    return notice(state, errorText(result.code), 'detail', screen.itemId);
+  }
+  if (result.notModified) return ok(state);
+  const data = result.data as TurnData;
+  return fromTurnResponse(state, data, screen.itemId, state.lastTurn ?? null);
+}
+
+interface TurnData {
+  status: string;
+  proposal?: ProposalDto;
+  question?: string;
+  /** DUE: the question is about the due date, and "no due date" is an answer the person can give. */
+  field?: string;
+  reason?: string;
+}
+
+/** What the server accepts as the text of a typed turn. A longer transcript is cut, never refused. */
+const MAX_RETRY_TEXT = 500;
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+function fromTurnResponse(state: AppState, data: TurnData, itemId: string | null, request: TurnRequest | null): Reduced {
   if (data.status === 'PROPOSAL' && data.proposal !== undefined) {
     return ok({ ...state, proposal: data.proposal, screen: { kind: 'preview', page: 0 } });
   }
+  if (data.status === 'DRAFT_FAILED') {
+    // Nothing was proposed. The templates are the way on.
+    const text = data.reason === 'NOT_CONFIGURED' ? 'AI drafting is not available. Pick a reply from the list.' : AI_FAILED_TEXT;
+    return notice(state, text, 'templates', itemId);
+  }
   const question = clipToLines(data.question ?? 'More detail is needed.', 5).text;
+  if (data.field === 'DUE' && request !== null && request.noDueDate !== true && itemId !== null) {
+    return ok({ ...state, lastTurn: null, screen: { kind: 'due_choice', text: question, itemId, request } });
+  }
   return notice(state, question, 'detail', itemId);
 }
 
@@ -720,9 +828,12 @@ function onAudioDone(state: AppState, seq: number, result: Extract<Action, { typ
     return notice(state, errorText(result.code), 'detail', screen.itemId);
   }
   if (result.notModified) return ok(state);
-  const data = result.data as { result?: { status: string; proposal?: ProposalDto; question?: string } };
+  const data = result.data as { transcript?: string | null; result?: TurnData };
   if (data.result === undefined) return notice(state, errorText('BAD_RESPONSE'), 'detail', screen.itemId);
-  return fromTurnResponse(state, data.result, screen.itemId);
+  // A voice turn is answered again as typed text: the server gave the transcript back, the audio is gone.
+  const text = typeof data.transcript === 'string' ? Array.from(data.transcript.replace(CONTROL_CHARS, ' ').trim()).slice(0, MAX_RETRY_TEXT).join('') : '';
+  const request: TurnRequest | null = text === '' || screen.itemId === null ? null : { kind: 'TEXT', itemId: screen.itemId, text };
+  return fromTurnResponse(state, data.result, screen.itemId, request);
 }
 
 function onConfirmDone(state: AppState, seq: number, result: ApiResult<unknown>): Reduced {

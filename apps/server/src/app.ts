@@ -107,7 +107,9 @@ export function createApp(options: CreateAppOptions): App {
   const sessions = given.sessions ?? createSessionService(base);
   const pairing = given.pairing ?? createPairingService({ ...base, consent, sessions, directory });
   const privacy = given.privacy ?? createPrivacyService({ ...base, sessions });
-  const workItems = given.workItems ?? createWorkItemService({ ...base, notionContext: adapters.notionContext, directory });
+  // The "AI draft" entry is offered when a planner is configured or a test supplied one.
+  const aiDraft = config.planner.provider !== 'none' || options.adapters?.planner !== undefined;
+  const workItems = given.workItems ?? createWorkItemService({ ...base, notionContext: adapters.notionContext, directory, aiDraft });
   const proposals =
     given.proposals ??
     createProposalService({

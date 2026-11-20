@@ -88,6 +88,14 @@ export interface WorkItem {
   sourceRefs: SourceRef[];
   summary: string;
   dueAt: IsoTimestamp | null;
+  /** IANA zone the due date was read in. Null when the item has no resolved due date. */
+  dueTimezone?: string | null;
+  /**
+   * NONE: the request names no time. SET: `dueAt` is an absolute instant. NEEDS_CLARIFICATION: the
+   * request names a time that could not be resolved safely, so no due date is stored and the user
+   * must confirm "no due date" before a task is drafted.
+   */
+  dueStatus?: 'NONE' | 'SET' | 'NEEDS_CLARIFICATION';
   status: WorkItemStatus;
   createdAt: IsoTimestamp;
 }
