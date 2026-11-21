@@ -23,6 +23,7 @@ export interface Config {
   logLevel: LogLevel;
   defaultTimezone: string;
   proposalTtlSeconds: number;
+  demoWrites: { dailyLimit: number; principalDailyLimit: number };
   pairingCodeTtlSeconds: number;
   pairingMaxAttempts: number;
   sessionTtlSeconds: number;
@@ -296,6 +297,10 @@ export function loadConfig(env: Env = process.env): Config {
     logLevel: r.oneOf('LOG_LEVEL', ['debug', 'info', 'warn', 'error'] as const, 'info'),
     defaultTimezone: r.timezone('DEFAULT_TIMEZONE', 'UTC'),
     proposalTtlSeconds: r.int('PROPOSAL_TTL_SECONDS', PROPOSAL_TTL_MS / 1000, 5, PROPOSAL_TTL_MS / 1000),
+    demoWrites: {
+      dailyLimit: r.int('DEMO_DAILY_WRITE_LIMIT', 0, 0, 100_000),
+      principalDailyLimit: r.int('DEMO_PRINCIPAL_DAILY_WRITE_LIMIT', 0, 0, 100_000),
+    },
     pairingCodeTtlSeconds: r.int('PAIRING_CODE_TTL_SECONDS', 300, 30, 3600),
     pairingMaxAttempts: r.int('PAIRING_MAX_ATTEMPTS', 5, 1, 100),
     sessionTtlSeconds: r.int('SESSION_TTL_SECONDS', 86_400, 60, 604_800),

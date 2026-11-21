@@ -44,7 +44,8 @@ export interface KitOptions {
   logger?: Logger;
 }
 
-const OWN_MIGRATIONS = /^(001|1\d\d)_.*\.sql$/;
+// Privacy deletes personal demo usage even when a principal must remain as a tombstone.
+const OWN_MIGRATIONS = /^(001|1\d\d|203)_.*\.sql$/;
 
 export function createKit(options: KitOptions = {}): Kit {
   const clock = createTestClock();

@@ -146,6 +146,8 @@ const COVERAGE: Record<string, string> = {
   ai_turn_usage: 'holds a principal id, a day and a count only: removed with the principal, pruned after seven days',
   audio_buffers: 'deleted by /forget for the owner, and by retention after the audio window',
   consents: 'revoked by /forget, the revoked row is deleted by retention',
+  demo_write_global_usage: 'anonymous global daily totals: retained across /forget and pruned after seven days',
+  demo_write_usage: 'daily action-step counts: deleted by /forget and pruned after seven days',
   inbox_updates: '/forget clears text and every id of the user, retention clears text and deletes old rows',
   outbox_steps: '/forget clears payloads and stops unstarted steps, retention clears payloads of finished steps',
   pairing_failures: 'deleted by retention after 24 hours, holds only a user id and a time',

@@ -41,6 +41,7 @@ import {
   renderTemplate,
 } from '../../../../src/agsemo/packs/work/index.ts';
 import { transaction } from '../db.ts';
+import { reserveDemoWrites } from './write-quota.ts';
 import type { AuthContext, ProposalDeps, ProposalService } from './index.ts';
 import { hasCreatedTask, isHandled, readOpenWorkItem, requireScope } from './work-items.ts';
 import type { WorkItemRecord } from './work-items.ts';
@@ -772,6 +773,14 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
         logger.error('proposal.payload_invalid', { proposalId: row.id });
         throw new ApiError('INTERNAL', 'the proposal could not be queued');
       }
+
+      reserveDemoWrites(db, {
+        ownerId: auth.principal.id,
+        count: payloads.length,
+        day: nowIso.slice(0, 10),
+        now: nowIso,
+        limits: config.demoWrites,
+      });
 
       const moved = db
         .prepare(

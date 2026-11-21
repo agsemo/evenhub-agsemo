@@ -1,10 +1,50 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { countRows, createKit, pairUser, seedItem, SEED_TEXT, stepStatus } from './identity-test-support.ts';
+import { reserveDemoWrites } from './write-quota.ts';
 
 const GROUP = '-1001234567890';
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
+
+test('forget removes personal demo usage even for a tombstone and preserves the anonymous global reservation', () => {
+  const kit = createKit();
+  try {
+    const owner = pairUser(kit, '2001');
+    seedItem(kit, owner.principalId, [{ steps: [{ type: 'telegram.reply', status: 'SUCCEEDED' }], state: 'SUCCEEDED' }]);
+    reserveDemoWrites(kit.db, {
+      ownerId: owner.principalId, count: 1, day: kit.clock.now().toISOString().slice(0, 10),
+      now: kit.clock.now().toISOString(), limits: { dailyLimit: 4, principalDailyLimit: 2 },
+    });
+    kit.privacy.forget('2001');
+    assert.equal(countRows(kit, 'principals', 'id = ?', owner.principalId), 1, 'receipt references keep a tombstone');
+    assert.equal(countRows(kit, 'demo_write_usage'), 0);
+    assert.equal(value(kit, 'SELECT writes FROM demo_write_global_usage'), 1);
+  } finally {
+    kit.close();
+  }
+});
+
+test('retention bounds both demo counters to seven UTC dates', () => {
+  const kit = createKit();
+  try {
+    const owner = pairUser(kit, '2001');
+    reserveDemoWrites(kit.db, {
+      ownerId: owner.principalId, count: 1, day: kit.clock.now().toISOString().slice(0, 10),
+      now: kit.clock.now().toISOString(), limits: { dailyLimit: 4, principalDailyLimit: 2 },
+    });
+    kit.clock.advance(6 * DAY);
+    kit.privacy.runRetention();
+    assert.equal(countRows(kit, 'demo_write_usage'), 1);
+    assert.equal(countRows(kit, 'demo_write_global_usage'), 1);
+    kit.clock.advance(DAY);
+    kit.privacy.runRetention();
+    assert.equal(countRows(kit, 'demo_write_usage'), 0);
+    assert.equal(countRows(kit, 'demo_write_global_usage'), 0);
+  } finally {
+    kit.close();
+  }
+});
 
 function value(kit: ReturnType<typeof createKit>, sql: string, ...params: string[]): unknown {
   const row = kit.db.prepare(sql).get(...params) as Record<string, unknown> | undefined;

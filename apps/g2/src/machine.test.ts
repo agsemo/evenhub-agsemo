@@ -266,6 +266,25 @@ test('a lost connection during confirm asks the server instead of guessing or re
   assert.equal(d.confirmEffects().length, 1);
 });
 
+test('a demo write limit at confirm explains the UTC reset without retrying or offering AI fallback', () => {
+  const d = new Driver();
+  d.toPreview();
+  d.input('scroll_down');
+  const confirm = d.input('long_press')[0]!;
+  assert.ok(confirm.type === 'confirm');
+  const effects = d.dispatch({ type: 'confirm_done', seq: confirm.seq, result: failed('RATE_LIMITED', 429) });
+  assert.deepEqual(effects, []);
+  assert.equal(d.screen().kind, 'notice');
+  assert.match(String(prop(d, 'text')), /No actions started/);
+  assert.match(String(prop(d, 'text')), /00:00 UTC/);
+  assert.doesNotMatch(String(prop(d, 'text')), /AI|Wait a moment/);
+  assert.equal(d.state.proposal, null);
+  assert.equal(d.confirmEffects().length, 1);
+  d.input('click');
+  assert.equal(d.screen().kind, 'detail');
+  assert.equal(d.confirmEffects().length, 1);
+});
+
 test('after an unconfirmed lost connection the draft comes back with a notice, not a silent resend', () => {
   const d = new Driver();
   d.toPreview();

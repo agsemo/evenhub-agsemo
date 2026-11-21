@@ -19,6 +19,8 @@ const TABLES = [
   'ai_turn_usage',
   'audio_buffers',
   'consents',
+  'demo_write_global_usage',
+  'demo_write_usage',
   'inbox_updates',
   'outbox_steps',
   'pairing_failures',

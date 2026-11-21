@@ -10,7 +10,17 @@ test('defaults are valid and nothing is allowed by CORS', () => {
   assert.equal(config.pairingCodeTtlSeconds, 300);
   assert.equal(config.sessionTtlSeconds, 86_400);
   assert.equal(config.telegram.mode, 'off');
+  assert.deepEqual(config.demoWrites, { dailyLimit: 0, principalDailyLimit: 0 });
   assert.equal(config.notion.apiVersion, '2025-09-03');
+});
+
+test('demo write budgets are strict bounded integers', () => {
+  assert.deepEqual(loadConfig({ DEMO_DAILY_WRITE_LIMIT: '12', DEMO_PRINCIPAL_DAILY_WRITE_LIMIT: '4' }).demoWrites,
+    { dailyLimit: 12, principalDailyLimit: 4 });
+  for (const value of ['-1', '100001', '1.5', 'abc']) {
+    assert.throws(() => loadConfig({ DEMO_DAILY_WRITE_LIMIT: value }), /DEMO_DAILY_WRITE_LIMIT/);
+    assert.throws(() => loadConfig({ DEMO_PRINCIPAL_DAILY_WRITE_LIMIT: value }), /DEMO_PRINCIPAL_DAILY_WRITE_LIMIT/);
+  }
 });
 
 test('empty values from an env file count as unset', () => {

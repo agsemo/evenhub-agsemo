@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { transaction } from '../db.ts';
 import { createConsentService, isTelegramUserId } from './consent.ts';
 import { READY_CLAIM_MS } from './pairing.ts';
+import { pruneDemoWrites } from './write-quota.ts';
 import type { ForgetResult, PrivacyDeps, PrivacyService, RetentionResult } from './index.ts';
 
 const HOUR_MS = 3_600_000;
@@ -106,6 +107,7 @@ export function createPrivacyService(deps: PrivacyDeps): PrivacyService {
   );
   const deleteBindings = db.prepare('DELETE FROM source_bindings WHERE principal_id = ?');
   const deleteAudioOf = db.prepare('DELETE FROM audio_buffers WHERE owner_id = ?');
+  const deleteDemoUsage = db.prepare('DELETE FROM demo_write_usage WHERE owner_id = ?');
   const deletePairingOf = db.prepare('DELETE FROM pairing_sessions WHERE principal_id = ? OR telegram_user_id = ?');
   const remainingProposals = db.prepare('SELECT COUNT(*) AS n FROM proposals WHERE owner_id = ?');
   const deletePrincipal = db.prepare('DELETE FROM principals WHERE id = ?');
@@ -128,6 +130,7 @@ export function createPrivacyService(deps: PrivacyDeps): PrivacyService {
     deleteBareItems.run(principalId);
     deleteBindings.run(principalId);
     deleteAudioOf.run(principalId);
+    deleteDemoUsage.run(principalId);
     deletePairingOf.run(principalId, telegramUserId);
 
     const kept = Number((remainingProposals.get(principalId) as { n: number }).n);
@@ -193,6 +196,10 @@ export function createPrivacyService(deps: PrivacyDeps): PrivacyService {
       const result = transaction(db, (): RetentionResult => {
         const changes = (sql: string, ...params: (string | number)[]): number =>
           Number(db.prepare(sql).run(...params).changes);
+
+        // Daily aggregates need only the current UTC day and the preceding six days.
+        const quotaCutoff = new Date(nowMs - 6 * DAY_MS).toISOString().slice(0, 10);
+        pruneDemoWrites(db, quotaCutoff);
 
         // Raw audio.
         const audioPurged = changes('DELETE FROM audio_buffers WHERE created_at <= ?', audioCutoff);

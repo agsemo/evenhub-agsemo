@@ -854,7 +854,10 @@ function onConfirmDone(state: AppState, seq: number, result: ApiResult<unknown>)
     );
   }
   const code = result.ok ? 'BAD_RESPONSE' : result.code;
-  return notice({ ...state, proposal: null }, errorText(code), 'detail', itemId);
+  const message = code === 'RATE_LIMITED'
+    ? 'Demo limit reached. No actions started. Return after 00:00 UTC or choose a reply without a task.'
+    : errorText(code);
+  return notice({ ...state, proposal: null }, message, 'detail', itemId);
 }
 
 export function reduce(state: AppState, action: Action): Reduced {
