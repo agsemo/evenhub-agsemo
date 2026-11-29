@@ -1,12 +1,39 @@
-# P0 protocol: checks P0-01 to P0-12 on commit 25853a6
+# P0 protocol: recorded verification snapshots
 
-The checks below were run on the working tree of commit `25853a6`. The commit after it only fills in these two references.
+The current local verification and the historical P0 entries below each name the source snapshot they tested
 
-One entry per check, all on the same commit, with stable IDs. Allowed statuses are only `PASS`, `FAIL`, `NOT_RUN` and
-`BLOCKED`. A check that needs a secret, a live account, a host or the simulator is not marked `PASS` because the
-ordinary offline CI run is green.
+Allowed statuses are `PASS`, `FAIL`, `NOT_RUN` and `BLOCKED`
 
-## Build and environment
+A check that needs a secret, a live account, a host or the simulator is not marked `PASS` because ordinary offline CI is green
+
+## Current local verification snapshot
+
+The following checks ran on [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39) on 29 November 2026
+
+This summary records local evidence for the current source snapshot and does not transfer the historical per-check results below
+
+| Check | Command or method | Result |
+|---|---|---|
+| Root tests | `npm test` | 1,000 passed, 0 failed, 0 skipped |
+| Root typecheck | `npm run typecheck` | PASS |
+| G2 tests | `cd apps/g2 && npm test` | 235 passed, 0 failed, 0 skipped |
+| G2 typecheck and build | `npm run typecheck` and `npm run build` in `apps/g2` | PASS |
+| Basic simulator smoke | `npm run smoke` in `apps/g2` | 6 of 6 checks PASS |
+| UI simulator smoke | `npm run smoke:ui` in `apps/g2` | 31 of 31 checks PASS |
+| Package and bundle | `npm run pack`, `npm run verify:package`, `npm run scan:bundle` in `apps/g2` | PASS, package rebuild identical and bundle scan clean |
+| History scan | `npm run scan:history` | PASS, 14 commits and 481 distinct file versions |
+| Visual review | Simulator control API on a mapped Xvfb display | Ten frames reviewed: empty inbox, English and Cyrillic detail cards, a Cyrillic preview over four pages and an English preview over three pages; no clipped glyphs, detail and task-title ellipses were intentional |
+| Live P0-04 | Real Telegram and Notion writes after G2 confirmation | NOT_RUN |
+
+Simulator input came through the control API on a mapped Xvfb virtual display
+
+The visual review does not establish operation on physical glasses or live provider access
+
+## Historical snapshot: 21 November 2026
+
+The detailed P0 entries below preserve the checks on [commit 25853a6](https://github.com/agsemo/evenhub-agsemo/commit/25853a667b8779494afd48f5a9c70cb79ca476b8) and do not establish results for later source changes
+
+### Build and environment
 
 | Field | Value |
 |---|---|

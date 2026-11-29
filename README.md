@@ -7,12 +7,11 @@ the request together with the related open tasks from Notion. You pick a reply, 
 confirm with a long press. Only then does a server create the Notion task and send the Telegram reply, and the glasses
 show one separate result for each of the two writes.
 
-**Status in one paragraph.** The whole loop is implemented and tested end to end on local fake Telegram, Notion, Claude,
-OpenRouter and Whisper servers. In the Even Hub simulator 0.9.5 the full 31-check run (`npm run smoke:ui`) passes
-against a local server and fakes: pairing, the inbox, the due date question, a template draft and an AI draft each
-confirmed once to a `SUCCEEDED` receipt, `PARTIAL` and `UNKNOWN` receipts, the expiry notice and the exit dialog (see
-P0-11 in the protocol). Nothing live has run yet: no real Telegram, Notion, Claude, OpenRouter or
-Whisper call, no deployed host, no physical glasses. Details are in the [status table](#status).
+At [source snapshot 8fc6634](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39), 1000 root tests and 235 G2 tests passed with no skips, together with both typechecks and the G2 build
+
+The simulator passed all 31 UI checks and 6 basic checks, while package verification, bundle scanning and history scanning passed as recorded in the [current verification snapshot](docs/P0-PROTOCOL.md#current-local-verification-snapshot)
+
+The results use local fake services and the simulator, with live integrations, a deployed host and physical G2 operation still unverified
 
 ## Problem and audience
 
@@ -27,9 +26,9 @@ user per pairing.
 
 ## Track
 
-Even Realities G2 hackathon, Track 04: AI Assistants & Work. Whether an app that uses Telegram as the source and the
-reply channel is eligible for this track is being confirmed with the organizers. The track named here is the one this
-project is submitted under, and this section will be updated when the answer is known.
+Track 04: AI Assistants & Work is the planned entry for this Even Realities G2 hackathon
+
+No organizer response about Telegram eligibility is recorded
 
 ## How it works
 
@@ -128,25 +127,36 @@ testers. None of this exists yet.
 
 ## What existed before Nov 23
 
-The official build period of the hackathon started on 23.11.2026 at 12:00 Dubai time (09:00 CET). **All code in this
-repository was written on 20 and 21 November 2026, before that start, by the team's decision.** The repository was
-created on 19.11.2026 with a license file and the logo assets, before any code. A product specification and design
-notes were written before the start; they are not published and no text from them is in this repository. Earlier,
-independent Even Hub SDK smoke experiments belong to another prototype and are not used as evidence here. The documentation files were written on 21.11.2026 too. Every commit with its
-date is listed in [PRIOR_ART.md](PRIOR_ART.md).
+The official build period started on 23.11.2026 at 12:00 Dubai time (09:00 CET)
+
+The initial application implementation was written on 20 and 21 November, before the start
+
+Three fixes were written during the official period on 29 November: the [end-to-end fixture date correction](https://github.com/agsemo/evenhub-agsemo/commit/37e87238e4efed2861fad234e7588f3ecfbcdf3b), the [retention cleanup correction](https://github.com/agsemo/evenhub-agsemo/commit/9448bc0e4951ad522fd48148a6eed26b627bf708), and the [G2 simulator due-date fixture correction](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39)
+
+The repository began with a license file and logo assets on 19 November
+
+Product specification and design notes were written before the start; they are not published and no text from them is in this repository
+
+Independent Even Hub SDK smoke experiments belong to another prototype and are not used as evidence here
+
+[PRIOR_ART.md](PRIOR_ART.md) lists commit history through the accepted source cutoff
 
 ## Quick start from a clean machine
 
-Prerequisites: Node 24 (`node --version` shows `v24.x`; the code runs TypeScript directly) and npm. The Even Hub
-simulator comes from the `apps/g2` dev dependencies, so there is nothing else to install. All of this was run on macOS
-(Apple silicon). The simulator also ships Linux and Windows binaries, which were not tried.
+Prerequisites are Node 24 (`node --version` shows `v24.x`) and npm
+
+The code runs TypeScript directly, and the Even Hub simulator comes from the `apps/g2` dev dependencies
+
+An earlier documented run used macOS on Apple silicon, and a fresh setup and simulator review ran on Linux
+
+Windows was not tested
 
 ```sh
 git clone https://github.com/agsemo/evenhub-agsemo.git
 cd evenhub-agsemo
 npm ci
 npm run typecheck
-npm test                 # 982 tests on local fakes at the final commit, a few seconds
+npm test                 # runs the current server and repository tests
 ```
 
 ### Try the loop in the terminal, no accounts
@@ -172,7 +182,7 @@ another one, for example `PORT=8788 npm run demo:local`.
 ```sh
 cd apps/g2
 npm ci
-npm test                 # 233 tests (one is skipped on a clean machine until the first build exists)
+npm test                 # runs the current G2 client tests
 npm run build
 npm run smoke            # about 5 seconds: startup page, a text change in a screenshot, one input, exit
 npm run smoke:ui         # about 3 minutes: drives every screen against a local server and the fakes

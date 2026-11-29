@@ -80,7 +80,21 @@ AGSEMO_API_BASE=https://api.example.org npm run pack
 
 `npm run smoke:ui` starts the real server on a temporary SQLite file with a fake Telegram Bot API, a fake Notion API and a fake Claude Messages API (the real planner and the real Claude adapter talk to it, configured through `PLANNER_PROVIDER`, `PLANNER_API_KEY` and `PLANNER_API_BASE_URL`), a Vite dev server and the simulator, then drives the glasses through the simulator automation API. A small proxy between the app and the server counts requests, so "no write before the confirm gesture" is checked on the wire. It needs the root dependencies (`npm ci` in the repository root) and free ports, and it stops everything it starts. Screenshots of every screen are written to `.smoke/ui-*.png`, the console and request log to `.smoke/ui-console.txt` and `.smoke/ui-requests.txt`, and the result to `.smoke/ui-result.json`. No live service is involved, the microphone is never opened and all data is synthetic.
 
-Two features of the loop have their own checks in the run. **Due date question:** a request that says "before the end of the week" cannot become one date, so the server answers `NEEDS_CLARIFICATION` for the due field and the app shows the `due_choice` screen. The run checks that the question appears and nothing is written, that a long press neither answers nor writes, that a double click goes back and sends nothing, that a click answers "no due date" (the same request is sent again with `noDueDate` true) and opens a preview whose last page says `No due date will be set`, and that nothing is written before the confirm gesture. **AI draft:** the reply list shows an "AI draft" row first only when the server reports that drafting is available. The run checks that the row is first, picks it, checks that the fake model was asked exactly once, that the preview opens with the AI note ("Written by AI. Read every line before you confirm.") and the claims, that the reply page shows the drafted text with its attribution, and that one long press on the last page writes exactly one Notion page and one Telegram reply and ends in a `SUCCEEDED` receipt. All 31 checks pass in one run on the build in this repository; the result per check is in [docs/P0-PROTOCOL.md](../../docs/P0-PROTOCOL.md) (P0-11).
+The simulator run checks the due date question and AI draft paths
+
+For an unclear due date, the server answers `NEEDS_CLARIFICATION` and the app shows the `due_choice` screen
+
+The run checks that no write occurs before confirmation, that a click answers "no due date", and that the final preview states `No due date will be set`
+
+When drafting is available, the reply list shows an "AI draft" row
+
+The run checks that the fake model receives one request, the preview shows the AI notice and claims, the reply page shows the drafted text and attribution, and one long press creates one Notion page and sends one Telegram reply before a `SUCCEEDED` receipt
+
+The recorded 31-check result is historical evidence from the 21 November 2026 snapshot, documented in [docs/P0-PROTOCOL.md](../../docs/P0-PROTOCOL.md) (P0-11)
+
+The date fixture was corrected in a later simulator update
+
+On [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39), all 235 G2 tests passed with no skips, the basic smoke passed 6 of 6 checks and the UI smoke passed 31 of 31 checks
 
 How the run is built, and why:
 

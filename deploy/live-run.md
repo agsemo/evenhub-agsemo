@@ -20,6 +20,14 @@ You need: a VPS (Ubuntu 24.04) with an attached empty block volume, a DNS name y
 Notion workspace you may write test data into, a machine with Node 24 and this repository for the glasses simulator, and
 the G2 simulator (`apps/g2`, `npm ci` once).
 
+On the VPS, check that Git is installed before cloning the repository:
+
+```sh
+git --version
+```
+
+If the command is missing, install Git from the distribution packages before continuing
+
 Keep these in a password manager, never in an issue, a chat or a shell argument: the bot token, the webhook secret, the
 Notion token. They only ever go into `/etc/agsemo/agsemo.env` (mode 600, root only), edited with `sudoedit`. Every
 script below reads them from there with `node --env-file=/etc/agsemo/agsemo.env`, so none of them appears in your shell
@@ -131,6 +139,10 @@ npm run simulate                                         # terminal 2
 ```
 
 Do not open the microphone in the simulator (do not use push-to-talk): it opens the microphone of this computer.
+
+Keep the simulator terminals in `apps/g2`
+
+Run later laptop-side repository commands from the repository root, including `scripts/check-host.ts`; open a new terminal at the root or return with `cd ../..` before running them
 
 The server does not know the WebView's origin yet, so it refuses the first request and writes the refused origin to its
 log. **[server]** read it:
@@ -388,6 +400,10 @@ the Telegram topic `<name>`." The checks below decide only whether the evidence 
 
 Preconditions, each already shown above: parts 1 to 5 passed; the simulator is paired; `sudo grep '^PLANNER' /etc/agsemo/agsemo.env`
 shows nothing active (the file is readable by root only, so `sudo` is required).
+
+This P0-04 run checks its two confirmed writes and does not verify the daily pilot caps
+
+Before a hosted demo or inviting participants, follow the confirmed-write budget and live checklist in [`judge-demo.md`](judge-demo.md), set both caps in the server environment, and verify the configured values
 
 **You** Run it:
 

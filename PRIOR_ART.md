@@ -2,10 +2,11 @@
 
 The official build period of the hackathon started on **23.11.2026 at 12:00 Dubai time (09:00 CET)**.
 
-**All code in this repository was written on 20 and 21 November 2026, before that start.** This was the team's decision.
-It means that none of the code can be counted as written during the build period. We state it here so that judges can
-weigh it. Nothing below is meant to make it smaller than it is: the server, the G2 client, the tests and the deployment
-files are all pre-start work.
+The initial application implementation was written on 20 and 21 November 2026, before the official build period began, including the original server, G2 client, tests and deployment files
+
+Three later fixes were written during the official period and are listed separately below
+
+The dates distinguish when work was written from when each commit was recorded
 
 ## What existed before the start
 
@@ -15,37 +16,45 @@ files are all pre-start work.
 | Repository with a license file | 19.11.2026 | this repository, commit `b191083` |
 | Logo assets (agsemo mark, light and dark SVG) | 19.11.2026 | `asset/`, commit `0cdc806` |
 | Earlier Even Hub SDK smoke experiments | before 23.11.2026 | another, independent prototype. Its results were not reused as evidence for agsemo. |
-| All agsemo code: contracts, core, adapters, server, G2 client, tests, scripts, deployment files | 20 and 21.11.2026 | this repository, commits listed below |
+| Initial agsemo implementation: contracts, core, adapters, server, G2 client, tests, scripts, deployment files | 20 and 21.11.2026 | this repository, initial implementation commits listed below |
 
-The checks and results that matter for judging are recorded in [docs/P0-PROTOCOL.md](docs/P0-PROTOCOL.md) and were run
-on the code in this repository.
+[docs/P0-PROTOCOL.md](docs/P0-PROTOCOL.md) preserves the original verification snapshot and records the later local checks separately
 
-## Every commit of this repository
+## Commit history and work dates
 
-Dates are the commit dates as recorded by git, in the local time of the machine that made the commit (UTC+01:00 on
-19.11.2026, UTC+02:00 on 20 and 21.11.2026). Run `git log --format='%h %ad %s' --date=iso-strict` to check them.
+The table separates the initial work completed before the build period from the three accepted fixes completed on 29 November
+
+Commit dates are those recorded by git
+
+The product source cutoff for this disclosure is [`8fc66347a564e7de6157c71c25eb48f4fd5c3a39`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39)
 
 | Commit | Date | What it is |
 |---|---|---|
-| `b191083` | 2026-11-19 19:55 +01:00 | Initial commit: the MIT license file. No code. |
-| `0cdc806` | 2026-11-19 20:03 +01:00 | The two agsemo mark SVG files in `asset/`. No code. |
-| `ab4d389` | 2026-11-20 17:47 +02:00 | First code: API contracts and JSON schemas, proposal core, server skeleton with SQLite migrations, first Telegram and Notion adapter files, valid and invalid fixtures, CI workflow, `.env.example`. |
-| `0142c45` | 2026-11-20 22:42 +02:00 | The P0 loop on local fakes (pairing, consent, handoff, proposals, outbox worker, receipts, retention, `/forget`) and the G2 client with its simulator smoke scripts. |
-| `20132ab` | 2026-11-20 23:24 +02:00 | Reliable simulator smoke run, screenshots of the final build, bundle scan for keys. |
-| `3df214d` | 2026-11-20 23:26 +02:00 | Two more screenshots from the final smoke run (docs only). |
-| `f52b5a5` | 2026-11-21 00:52 +02:00 | AI drafting (Claude Messages API, OpenRouter backup, Whisper), due date resolution, live-run scripts and runbooks, `.ehpk` verification. |
-| `d1e600b` | 2026-11-21 00:54 +02:00 | Shell script fix flagged by shellcheck in the provisioning script. |
+| [`b191083`](https://github.com/agsemo/evenhub-agsemo/commit/b191083d927241a51c57087037dc6eb45a7d7a4d) | 2026-11-19 19:55 +01:00 | Initial commit adds the MIT license file, with no code |
+| [`0cdc806`](https://github.com/agsemo/evenhub-agsemo/commit/0cdc806e9951b05c2b916d32d4daab9c8a52183e) | 2026-11-19 20:03 +01:00 | The two agsemo mark SVG files in `asset/`, with no code |
+| [`ab4d389`](https://github.com/agsemo/evenhub-agsemo/commit/ab4d3899ed7fdb3e248e07aa00576b0842c15013) | 2026-11-20 17:47 +02:00 | First code: API contracts and JSON schemas, proposal core, server skeleton with SQLite migrations, first Telegram and Notion adapter files, valid and invalid fixtures, CI workflow, `.env.example` |
+| [`0142c45`](https://github.com/agsemo/evenhub-agsemo/commit/0142c45baeb4eb3894e96483cb57c9c141aa57a1) | 2026-11-20 22:42 +02:00 | The P0 loop on local fakes (pairing, consent, handoff, proposals, outbox worker, receipts, retention, `/forget`) and the G2 client with its simulator smoke scripts |
+| [`20132ab`](https://github.com/agsemo/evenhub-agsemo/commit/20132ab8ed024d05b912c1968e8be55cd138f690) | 2026-11-20 23:24 +02:00 | Reliable simulator smoke run, screenshots of the final build, bundle scan for keys |
+| [`3df214d`](https://github.com/agsemo/evenhub-agsemo/commit/3df214d71bfaff5e2d6efdbe0d90e53e05e61d17) | 2026-11-20 23:26 +02:00 | Two more screenshots from the final smoke run (docs only) |
+| [`f52b5a5`](https://github.com/agsemo/evenhub-agsemo/commit/f52b5a55410a530e21922f249a6f5ccaecf32020) | 2026-11-21 00:52 +02:00 | AI drafting (Claude Messages API, OpenRouter backup, Whisper), due date resolution, live-run scripts and runbooks, `.ehpk` verification |
+| [`d1e600b`](https://github.com/agsemo/evenhub-agsemo/commit/d1e600bc240b99d2a64c35cf4a7ce5fe41e2177e) | 2026-11-21 00:54 +02:00 | Shell script fix flagged by shellcheck in the provisioning script |
+| [`25853a6`](https://github.com/agsemo/evenhub-agsemo/commit/25853a667b8779494afd48f5a9c70cb79ca476b8) | 2026-11-21 01:44 +02:00 | Documentation snapshot, final simulator run notes and notices |
+| [`a9132ef`](https://github.com/agsemo/evenhub-agsemo/commit/a9132ef9b054d4f2418186b96f77b48f0783124a) | 2026-11-21 01:46 +02:00 | P0 protocol records tested commit and CI run |
+| [`732e206`](https://github.com/agsemo/evenhub-agsemo/commit/732e206fdf9d7b50d3c588b07ea2f7f70565c9f5) | 2026-11-21 09:51 +01:00 | Persistent daily write quotas and related server, G2 and end-to-end tests |
+| [`37e8723`](https://github.com/agsemo/evenhub-agsemo/commit/37e87238e4efed2861fad234e7588f3ecfbcdf3b) | 2026-11-29 | End-to-end fixture date correction |
+| [`9448bc0`](https://github.com/agsemo/evenhub-agsemo/commit/9448bc0e4951ad522fd48148a6eed26b627bf708) | 2026-11-29 | Retention cleanup correction |
+| [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39) | 2026-11-29 | G2 simulator due-date fixture correction |
 
-These are the eight commits up to `d1e600b`. Two of them (19.11.2026) hold no code. The six others (20 and 21.11.2026)
-hold all of it. The documentation files ([README.md](README.md), this file, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
-[docs/P0-PROTOCOL.md](docs/P0-PROTOCOL.md), [docs/MANUAL-CHECKLIST.md](docs/MANUAL-CHECKLIST.md)) were also written on
-21.11.2026, before the start. They are not in the commit table because they were not committed when it was written, and
-a later commit date for them says nothing about when they were written.
+The history through the source cutoff contains fourteen commits
+
+The initial application code was written before the official period, and the three listed fixes were written during it
+
+The original README, prior-art disclosure, notices and P0 documents were written on 21 November, before the start
+
+The documentation updates on 29 November record the fixes and current local results, while the source cutoff remains the immutable commit linked above
 
 ## What is not claimed
 
-- No live result exists yet. Everything that needs a real Telegram, Notion, Claude, OpenRouter or Whisper account, a
-  deployed host or physical glasses is `NOT_RUN` in the protocol.
-- The tests ran on local fake servers and in the Even Hub simulator 0.9.5. The simulator is not the hardware.
-- Anything done during the build period will appear as later commits with their own dates, and this table will be
-  extended with them.
+- No live result is claimed for Telegram, Notion, Claude, OpenRouter or Whisper accounts, a deployed host or physical glasses
+- Local tests and simulator runs do not establish hardware results
+- These dates record the work history and do not determine whether competition rules permit reuse of pre-start material
