@@ -23,7 +23,8 @@ import { startFakeBotApi } from '../../src/adapters/telegram/fake-server.ts';
 import type { FakeBotApi } from '../../src/adapters/telegram/fake-server.ts';
 import { DATA_SOURCE_ID, FAKE_TOKEN, startFakeNotion } from '../../src/adapters/notion/fake-server.ts';
 import type { FakeNotion } from '../../src/adapters/notion/fake-server.ts';
-import { systemClock } from '../../src/agsemo/core/clock.ts';
+import { createTestClock } from '../../src/agsemo/core/clock.ts';
+import type { TestClock } from '../../src/agsemo/core/clock.ts';
 import type { Logger } from '../../src/agsemo/core/ports.ts';
 import { createApp } from '../../apps/server/src/app.ts';
 import type { App, CreateAppOptions } from '../../apps/server/src/app.ts';
@@ -44,6 +45,8 @@ export const GROUP_TITLE = 'Demo Group';
 export const BROWSER_ORIGIN = 'http://localhost:5173';
 
 export interface RigOptions {
+  /** Start instant for the app and synthetic Telegram updates. */
+  clock?: TestClock;
   /** Extra environment variables, applied last. */
   env?: Record<string, string>;
   /** Replace individual adapters, for example with a real one that has a short timeout. */
@@ -63,6 +66,8 @@ export interface JsonReply<T = any> {
 }
 
 export interface Rig {
+  /** Deterministic app clock, also used for fixture Telegram timestamps. */
+  clock: TestClock;
   telegram: FakeBotApi;
   notion: FakeNotion;
   app: App;
@@ -80,6 +85,7 @@ export interface Rig {
 }
 
 export async function startRig(options: RigOptions = {}): Promise<Rig> {
+  const clock = options.clock ?? createTestClock('2026-11-23T10:00:00.000Z');
   const telegram = await startFakeBotApi({ token: BOT_TOKEN });
   const notion = await startFakeNotion();
   const dir = mkdtempSync(join(tmpdir(), 'agsemo-rig-'));
@@ -109,9 +115,9 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
     logs.push(line);
     options.onLog?.(line);
   };
-  const logger: Logger = createLogger({ level: 'debug', clock: systemClock, write });
+  const logger: Logger = createLogger({ level: 'debug', clock, write });
   const adapters = options.adapters?.({ telegram, notion });
-  const app = createApp({ config, logger, ...(adapters === undefined ? {} : { adapters }) });
+  const app = createApp({ config, clock, logger, ...(adapters === undefined ? {} : { adapters }) });
   await app.preflight();
 
   const server: Server = createServer(app.handler);
@@ -136,6 +142,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
   return {
     telegram,
     notion,
+    clock,
     app,
     config,
     baseUrl,
@@ -189,9 +196,9 @@ export interface Paired {
 /** /start, the consent button and /pair CODE for one user, ending with the device token. */
 export async function pairOwner(rig: Rig, user = OWNER): Promise<Paired> {
   const base = privateSends(rig.telegram).length;
-  await rig.deliver(privateMessage({ updateId: nextUpdateId++, from: user, text: '/start' }));
+  await rig.deliver(privateMessage({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, text: '/start' }));
   await waitFor('the consent notice', () => privateSends(rig.telegram).length >= base + 1);
-  await rig.deliver(callbackQuery({ updateId: nextUpdateId++, from: user, data: 'consent:agree' }));
+  await rig.deliver(callbackQuery({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, data: 'consent:agree' }));
   await waitFor('the consent confirmation', () => privateSends(rig.telegram).length >= base + 2);
 
   const created = await rig.request<CreatePairingSessionResponse>('POST', '/v1/pairing/sessions', { body: { deviceLabel: 'local rig' } });
@@ -199,7 +206,7 @@ export async function pairOwner(rig: Rig, user = OWNER): Promise<Paired> {
   const before = await rig.request<PairingStatusResponse>('GET', `/v1/pairing/sessions/${created.body.sessionId}`, { token: created.body.pollSecret });
   if (before.body.status !== 'PENDING') throw new Error('a fresh pairing session must be PENDING');
 
-  await rig.deliver(privateMessage({ updateId: nextUpdateId++, from: user, text: `/pair ${created.body.code}` }));
+  await rig.deliver(privateMessage({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, text: `/pair ${created.body.code}` }));
   await waitFor('the pairing confirmation', () => privateSends(rig.telegram).length >= base + 3);
 
   const ready = await rig.request<PairingStatusResponse>('GET', `/v1/pairing/sessions/${created.body.sessionId}`, { token: created.body.pollSecret });
@@ -213,6 +220,7 @@ export async function sendHandoff(rig: Rig, text: string, user = OWNER): Promise
   await rig.deliver(
     groupMessage({
       updateId: nextUpdateId++,
+      date: Math.floor(rig.clock.nowMs() / 1000),
       messageId,
       chatId: GROUP_CHAT_ID,
       topicId: GROUP_TOPIC_ID,
@@ -227,23 +235,23 @@ export async function sendHandoff(rig: Rig, text: string, user = OWNER): Promise
 /** Edits an earlier handoff message. The text is sent as given, so it may or may not still be a handoff. */
 export async function sendEdit(rig: Rig, messageId: number, text: string, user = OWNER): Promise<void> {
   await rig.deliver(
-    groupMessage({ updateId: nextUpdateId++, messageId, chatId: GROUP_CHAT_ID, topicId: GROUP_TOPIC_ID, title: GROUP_TITLE, from: user, text, edited: true }),
+    groupMessage({ updateId: nextUpdateId++, messageId, date: Math.floor(rig.clock.nowMs() / 1000), chatId: GROUP_CHAT_ID, topicId: GROUP_TOPIC_ID, title: GROUP_TITLE, from: user, text, edited: true }),
   );
 }
 
 /** A message in the private chat with the bot, such as /forget. Waits for the bot's answer. */
 export async function sendPrivate(rig: Rig, text: string, user = OWNER): Promise<void> {
   const base = privateSends(rig.telegram).length;
-  await rig.deliver(privateMessage({ updateId: nextUpdateId++, from: user, text }));
+  await rig.deliver(privateMessage({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, text }));
   await waitFor('the bot answer', () => privateSends(rig.telegram).length > base);
 }
 
 /** /start and the consent button for one user, without pairing. */
 export async function giveConsent(rig: Rig, user: typeof OWNER): Promise<void> {
   const base = privateSends(rig.telegram).length;
-  await rig.deliver(privateMessage({ updateId: nextUpdateId++, from: user, text: '/start' }));
+  await rig.deliver(privateMessage({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, text: '/start' }));
   await waitFor('the consent notice', () => privateSends(rig.telegram).length >= base + 1);
-  await rig.deliver(callbackQuery({ updateId: nextUpdateId++, from: user, data: 'consent:agree' }));
+  await rig.deliver(callbackQuery({ updateId: nextUpdateId++, date: Math.floor(rig.clock.nowMs() / 1000), from: user, data: 'consent:agree' }));
   await waitFor('the consent confirmation', () => privateSends(rig.telegram).length >= base + 2);
 }
 
