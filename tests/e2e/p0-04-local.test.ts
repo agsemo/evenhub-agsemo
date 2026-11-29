@@ -220,6 +220,40 @@ test('P0-09 Notion succeeds and Telegram rejects: PARTIAL, one Notion create, se
   assertNoSecretsInLogs(rig, [token]);
 });
 
+test('P0-09 a source deleted after preview leaves one Notion task and a failed reply without fallback', async () => {
+  const rig = await rigWith();
+  const { token, proposal, handoffMessageId } = await readyToConfirm(rig);
+
+  // Model Telegram's definite rejection when the reply target disappears before confirmation.
+  rig.telegram.rejectNext(400, 'Bad Request: message to be replied not found', 'sendMessage');
+  const confirmed = await confirm(rig, token, proposal);
+  assert.equal(confirmed.status, 200);
+  const receipt = await waitForReceipt(rig, token, confirmed.body.receiptId);
+
+  assert.equal(receipt.outcome, 'PARTIAL');
+  assert.equal(receipt.steps[0]!.status, 'SUCCEEDED');
+  assert.equal(receipt.steps[0]!.providerRef, rig.notion.created[0]!.id);
+  assert.deepEqual(
+    [receipt.steps[1]!.status, receipt.steps[1]!.providerRef, receipt.steps[1]!.errorCode],
+    ['FAILED', null, 'TELEGRAM_BAD_REQUEST'],
+  );
+
+  await pause(250);
+  assert.equal(notionCreates(rig.notion).length, 1, 'the completed Notion write is not repeated');
+  assert.equal(rig.notion.created.length, 1);
+  const attempts = groupSends(rig.telegram);
+  assert.equal(attempts.length, 1, 'no retry or standalone fallback after a definite rejection');
+  assert.equal(attempts[0]!.chat_id, GROUP_CHAT_ID);
+  assert.equal(attempts[0]!.message_thread_id, GROUP_TOPIC_ID);
+  assert.deepEqual(attempts[0]!.reply_parameters, {
+    message_id: handoffMessageId,
+    allow_sending_without_reply: false,
+  });
+  const state = await rig.request<ProposalDto>('GET', `/v1/proposals/${proposal.id}`, { token });
+  assert.equal(state.body.state, 'PARTIAL');
+  assertNoSecretsInLogs(rig, [token]);
+});
+
 test('P0-10 a Telegram call that never answers ends UNKNOWN and is not retried', async () => {
   // A real Telegram replier with a short timeout, pointed at the same fake the app config names.
   const hanging = await rigWith({

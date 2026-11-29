@@ -59,7 +59,7 @@ test('thread id and reply parameters are sent when the target has them', async (
   assert.equal(result.status, 'SUCCEEDED');
   const body = fake.calls[0]!.body!;
   assert.equal(body.message_thread_id, 7);
-  assert.deepEqual(body.reply_parameters, { message_id: 42, allow_sending_without_reply: true });
+  assert.deepEqual(body.reply_parameters, { message_id: 42, allow_sending_without_reply: false });
   assert.equal(body.chat_id, -1001234567890);
 });
 

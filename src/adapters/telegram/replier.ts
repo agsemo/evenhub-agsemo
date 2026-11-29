@@ -160,7 +160,8 @@ export function createTelegramReplier(options: TelegramClientOptions): TelegramB
       };
       if (request.threadId !== null) params.message_thread_id = safeNumber(request.threadId);
       if (request.replyToMessageId !== null) {
-        params.reply_parameters = { message_id: safeNumber(request.replyToMessageId), allow_sending_without_reply: true };
+        // A deleted source must fail instead of turning the reviewed reply into a standalone message.
+        params.reply_parameters = { message_id: safeNumber(request.replyToMessageId), allow_sending_without_reply: false };
       }
       const outcome = await api.call('sendMessage', params);
       logOutcome('telegram.send_reply', outcome);
