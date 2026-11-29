@@ -53,8 +53,19 @@ The original README, prior-art disclosure, notices and P0 documents were written
 
 The documentation updates on 29 November record the fixes and current local results, while the source cutoff remains the immutable commit linked above
 
-## What is not claimed
+## Live run: 29 November 2026
 
-- No live result is claimed for Telegram, Notion, Claude, OpenRouter or Whisper accounts, a deployed host or physical glasses
-- Local tests and simulator runs do not establish hardware results
+Source commit [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a) was deployed at [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net)
+
+The live P0-04 run created one Notion page and sent one Telegram reply after an authorized confirmation through the Even Hub simulator
+
+The [dated protocol entry](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) records the template flow and its limits
+
+This live result does not change the dates of the initial implementation or the three fixes listed above
+
+## What remains unverified
+
+- AI and STT provider access
+- Operation on physical G2 glasses
+- Host-reboot persistence; the run used the persistent root disk without a separate volume
 - These dates record the work history and do not determine whether competition rules permit reuse of pre-start material

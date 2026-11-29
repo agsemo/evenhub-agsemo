@@ -7,11 +7,13 @@ the request together with the related open tasks from Notion. You pick a reply, 
 confirm with a long press. Only then does a server create the Notion task and send the Telegram reply, and the glasses
 show one separate result for each of the two writes.
 
-At [source snapshot 8fc6634](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39), 1000 root tests and 235 G2 tests passed with no skips, together with both typechecks and the G2 build
+The app is live at [agsemo.ever-guild.net](https://agsemo.ever-guild.net), deployed from [source commit 4ac9e23](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a) on 29 November 2026
 
-The simulator passed all 31 UI checks and 6 basic checks, while package verification, bundle scanning and history scanning passed as recorded in the [current verification snapshot](docs/P0-PROTOCOL.md#current-local-verification-snapshot)
+One real Telegram request completed the template flow through Even Hub simulator `0.9.5`, creating a Notion task and sending a Telegram reply after both preview pages were reviewed and the operator confirmed with a long press
 
-The results use local fake services and the simulator, with live integrations, a deployed host and physical G2 operation still unverified
+The [live protocol](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) records the provider results, receipt and deployment checks, while the [local verification snapshot](docs/P0-PROTOCOL.md#local-verification-snapshot-29-november-2026) records 1000 root tests, 235 G2 tests, all 31 UI checks and six basic simulator checks passing
+
+The deployed service uses templates, with AI, speech transcription and physical G2 operation still unverified
 
 ## Problem and audience
 
@@ -97,33 +99,33 @@ in-process fake Telegram, Notion, Claude, OpenRouter and Whisper servers. "Simul
 
 | Capability | Implemented | Tested on local fakes | Simulator-tested | Device-tested (physical G2) |
 |---|---|---|---|---|
-| Consent, pairing, revocation, `/forget` | yes | yes | pairing and re-pairing screens | no |
-| Telegram handoff, group and consent checks, dedupe | yes | yes | not applicable | no |
-| Related tasks and task creation in Notion | yes | yes | related tasks card | no |
+| Consent, pairing, revocation, `/forget` | yes | yes | pairing and re-pairing screens; live consent and pairing in the simulator | no |
+| Telegram handoff, group and consent checks, dedupe | yes | yes | live handoff shown in the simulator; dedupe covered by tests | no |
+| Related tasks and task creation in Notion | yes | yes | related tasks card; live page confirmed by API readback | no |
 | Reply templates, exact paginated preview | yes | yes | yes, including the paging of a long draft | no |
-| Confirm on a long press, no write before it | yes | yes | yes | no |
-| Receipts `SUCCEEDED`, `PARTIAL`, `FAILED`, `UNKNOWN`, no blind retry | yes | yes | `SUCCEEDED`, `PARTIAL` and `UNKNOWN`; `FAILED` not run in the simulator | no |
+| Confirm on a long press, no write before it | yes | yes | authorized live confirmation through simulator control API | no |
+| Receipts `SUCCEEDED`, `PARTIAL`, `FAILED`, `UNKNOWN`, no blind retry | yes | yes | live `SUCCEEDED`; `PARTIAL` and `UNKNOWN` on fakes; `FAILED` not run in the simulator | no |
 | Absolute due date with zone, due date question | yes | yes | yes: the date in the preview, the question screen, the answer "no due date" and the `No due date will be set` page | no |
 | AI draft (Claude, OpenRouter backup) | yes | yes, on fake provider servers | yes, on a fake Claude server: the "AI draft" row, the AI preview and one confirm | no |
 | Voice push-to-talk and Whisper | yes | yes, on fake frames and a fake Whisper server | not run, the simulator opens the host microphone | no |
-| Deployment files and runbooks | yes | scripts tested, no host | not applicable | not applicable |
+| Deployment files and runbooks | yes | scripts tested | HTTPS, health and CORS checks passed on the live host; host reboot persistence unverified | not applicable |
 | `.ehpk` package | builds and is scanned for keys | yes | not applicable | no |
 
-**Not run, because they need accounts, a host or hardware:**
+**Live results and remaining checks:**
 
 | Check | Meaning | Status |
 |---|---|---|
-| P0-04 | real Notion page and real Telegram reply after a confirm on the glasses | NOT_RUN ([deploy/live-run.md](deploy/live-run.md)) |
-| S4 | glasses microphone to Whisper, voice | NOT_RUN. Voice is **not** claimed to work on real glasses. |
-| S5 | request from the real WebView to an HTTPS host (CORS) | NOT_RUN |
-| S6, S7 | real Telegram handoff, real Notion query and create | NOT_RUN |
-| S9 | physical glasses | NOT_RUN. Nothing is device-tested. |
-| Provider gate | real Claude or OpenRouter and Whisper request, data terms | NOT_RUN |
-| HOST-LIVE | deployed host with TLS | NOT_RUN |
+| P0-04 | one live Notion page and one live Telegram reply after confirmation through the G2 simulator | PASS ([run record](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026)) |
+| S4 | glasses microphone to Whisper, voice | NOT_RUN; voice is not claimed to work on physical glasses |
+| S5 | HTTPS and CORS from the G2 simulator origin | PASS; a physical-glasses origin was not tested |
+| S6 | live Telegram handoff shown in the G2 simulator | PASS |
+| S7 | live Notion query and create, confirmed by API readback | PASS |
+| S9 | physical glasses | NOT_RUN; no physical-glasses test was run |
+| Provider gate | real Claude or OpenRouter and Whisper request, data terms | NOT_RUN; AI and STT were not configured |
+| HOST-LIVE | deployed host, live CORS and live P0-04 run through simulator | PASS ([run record](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026)) |
 | Package ID check | `evenhub pack -c`, needs an Even Hub login | NOT_RUN |
 
-**Planned:** the live run above on a small VPS, a hosted demo for judges, a demo video, and a short trial with three
-testers. None of this exists yet.
+**Remaining:** physical G2 testing, AI and STT provider checks, host-reboot persistence verification, a demo video and a short tester trial
 
 ## What existed before Nov 23
 

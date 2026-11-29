@@ -1,29 +1,49 @@
 # Hosting runbook
 
-Part of the [agsemo repository](../README.md). Nothing in this runbook has been run against a real host yet (the live
-checks are `NOT_RUN` in [docs/P0-PROTOCOL.md](../docs/P0-PROTOCOL.md)).
+Part of the [agsemo repository](../README.md)
 
-One VPS, one Node process (API and worker), Caddy in front with automatic TLS, one persistent volume for the SQLite
-file, one DNS name for the API. This runbook covers issue #4 (HOST-PREP) and lists what HOST-LIVE adds later.
+On 29 November 2026, source commit [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a) was deployed at [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net). HTTPS, the root page, `/healthz` and CORS checks passed; the [live P0-04 record](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) documents the Telegram and Notion writes
 
-**Fast path.** [live-run.md](live-run.md) is the ordered runbook for the whole live sitting (HOST-PREP, HOST-LIVE and S5,
-Telegram and S6, the live reply, Notion and S7, the P0-04 run and the log scan) with the exact commands and where each
-piece of evidence goes. [provision.sh](provision.sh) does steps 4, 5 and 9 below in one idempotent run on a fresh Ubuntu 24.04
+The live deployment used the existing isolated Docker and Caddy route; no other service was restarted
+
+The deployed host uses its persistent root disk with about 1 GB free
+
+No separate volume was attached and host-reboot persistence has not been tested
+
+API-only restart and the backup integrity and scratch-restore checks passed
+
+This runbook keeps the setup steps for reference and for future hosts
+
+The current live host is not evidence that the separate-volume or reboot steps below have passed
+
+Fast path: [live-run.md](live-run.md) is the ordered procedure for a complete live sitting (HOST-PREP, HOST-LIVE and S5,
+Telegram and S6, the live reply, Notion and S7, the P0-04 run and the log scan) with the commands and evidence locations
+
+[provision.sh](provision.sh) does steps 4, 5 and 9 below in one idempotent run on a fresh Ubuntu 24.04
 server (`sudo bash deploy/provision.sh --dry-run <api-host> /var/lib/agsemo` shows what it would do). The manual steps
 stay here as the reference for what the script does.
 
-No provider and no domain are chosen here. Every `<...>` value below is yours to fill in and record. Do not put keys,
-tokens or the contents of `agsemo.env` into the issue, a chat or a backup.
+The live origin is [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net)
+
+Commands below use placeholders where another host-specific value is needed
+
+Do not put keys,
+tokens or the contents of `agsemo.env` into an issue, a chat or a backup
 
 ## HOST-PREP and HOST-LIVE
 
 | Status | What it proves | What closes it |
 |---|---|---|
-| HOST-PREP done | The server exists, the volume survives a reboot, DNS points at it, Caddy serves a trusted certificate. No product code runs. | Steps 1 to 8 below, with the evidence attached to issue #4. |
-| HOST-LIVE | The deployed product answers on that origin: the preflight request with `Authorization` from the real G2 WebView passes CORS (S5), and a real Telegram `/handoff` reaches the server (S6). | Product code deployed (step 9) and S5 and S6 recorded. |
+| HOST-PREP partial | HTTPS, DNS, root page, health and CORS checks passed; the host uses the root disk and reboot persistence is unverified | The separate-volume and host-reboot checks below remain open |
+| HOST-LIVE passed through simulator | Live CORS checks and P0-04 passed through Even Hub simulator `0.9.5`; one real Notion page and Telegram reply were confirmed | See the [live P0-04 record](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026); physical G2 remains untested |
 
-A reachable DNS name, a good `curl -I`, or a `200` from `/healthz` is HOST-PREP evidence only. It does not replace S5 or
-S6, and it does not close the live check in issue #4. Keep the status line `HOST-PREP done`; the issue stays open until HOST-LIVE.
+DNS, HTTPS, root-page and `/healthz` checks passed on the live origin
+
+They do not prove that storage survives a host reboot
+
+The live CORS and P0-04 results are recorded separately above
+
+Keep HOST-PREP partial until a separate volume survives an actual host reboot
 
 ## 1. Server
 
@@ -125,7 +145,9 @@ sudo journalctl -u caddy --no-pager | grep -ci 'telegram-bot-api-secret-token'
 Caddy's `request_body` limit (`max_size 21MB`) must stay at or above the larger of `BODY_LIMIT_BYTES` (at most 10 MB) and
 `AUDIO_BODY_LIMIT_BYTES` (at most 20 MB) in `agsemo.env`. Raise it before raising either application limit beyond that.
 
-The Caddyfile has not been validated against a running Caddy. Treat the `caddy validate` output above as its first test.
+The deployed Caddy configuration passed the live HTTPS and CORS checks
+
+The `caddy validate` command remains part of the setup procedure for a future host
 
 ## 6. TLS check
 
@@ -167,7 +189,11 @@ Attach the before and after output to issue #4.
 
 ## 8. Record the result in issue #4
 
-Post one comment. It holds public facts only. Use this template:
+For a future host, post one comment after the preparation checks pass
+
+The current host remains HOST-PREP partial until reboot persistence is verified
+
+Use this template:
 
 ```text
 HOST-PREP done
@@ -178,19 +204,18 @@ curl -I output: <attached>
 date: <YYYY-MM-DD>, owner: <name>
 ```
 
-Next action to note in the issue: deploy product code, then run S5 and S6 for HOST-LIVE. The issue stays open until then.
+The deployed origin is [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net), and the live CORS and P0-04 results are recorded in the [protocol](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026)
 
-`PUBLIC_API_BASE` counts as recorded only once this comment exists in the issue. Until then #4 acceptance for the recorded
-origin is pending: no origin has been chosen in this repository.
+The separate-volume and host-reboot checks remain unverified; do not treat the live HTTPS checks as evidence that the host survives a reboot
 
 Never paste into the issue: `agsemo.env`, any key or token, `getWebhookInfo` output that contains a secret, or a
 database file. `PUBLIC_API_BASE` is not a secret.
 
-## 9. Service user and unit (before HOST-LIVE, not part of HOST-PREP)
+## 9. Reference systemd service setup
 
-Do this once product code is ready to deploy. `provision.sh` does all of it (including a volume path other than
-`/var/lib/agsemo`, by rewriting the paths in the unit); it is listed here so the unit and the environment file are
-reviewed early.
+These steps describe a systemd deployment option for a future host
+
+The live deployment used the existing Docker and Caddy route instead, so this systemd setup was not part of the live run
 
 ```sh
 # Node.js 24 from a source you trust, for example the official tarball from nodejs.org with its checksum verified.
@@ -241,9 +266,9 @@ curl -sS https://<api-host>/healthz
 journalctl -u agsemo --since "10 minutes ago" --no-pager | tail -n 30
 ```
 
-The unit has not been started on a real host yet. If the service fails to start or Node exits on a system call, relax
-the hardening first: remove `SystemCallFilter=@system-service`, then `ProcSubset=pid` and `ProtectProc=invisible`, one at
-a time, reload and retry. Keep the unit marked unvalidated until it has run on the real host.
+This systemd unit was not used for the live deployment and remains unvalidated on a real host
+
+If it fails to start or Node exits on a system call, relax the hardening first: remove `SystemCallFilter=@system-service`, then `ProcSubset=pid` and `ProtectProc=invisible`, one at a time, reload and retry
 
 The unit runs as the unprivileged `agsemo` user, with `Restart=on-failure`, a read-only filesystem except the volume,
 no capabilities and a restricted syscall set. After `systemctl enable`, the service comes back after a reboot by itself.
@@ -254,18 +279,23 @@ environment file (never from arguments, never printed), sets the commands and th
 server handles, and checks the result. Never paste the response of `getWebhookInfo` into an issue without checking it for
 secrets.
 
-The exact origin of the G2 WebView is not known in advance. The server logs every request from an origin that is not on
-the allowlist (`http.origin_refused`, with the origin value and whether it was a preflight), so the owner reads it from
-the journal and then sets `ALLOWLISTED_ORIGINS`:
+The live CORS run passed for the configured simulator origin and rejected a foreign origin
+
+A physical G2 WebView origin was not tested; verify it separately before using physical glasses
 
 ```sh
 sudo journalctl -u agsemo -o cat --no-pager | grep origin_refused | tail -n 3
 ```
 
-`node scripts/check-host.ts check --api-base https://<api-host> --origin <that origin>` then verifies the preflight, a
-foreign origin and `/healthz` over the network and prints the evidence block for issue #8.
+`node scripts/check-host.ts check --api-base https://<api-host> --origin <that origin>` verifies preflight, a foreign origin and `/healthz` for a future deployment
 
 ## 10. Backups without API keys
+
+Daily SQLite backups are enabled with three-day retention
+
+The backup after the confirmed write passed integrity verification and a scratch restore, recovering 16 tables with zero foreign-key errors
+
+Backups remain on the same root disk and do not protect against disk loss
 
 What is backed up: the SQLite database only. Keys live in `/etc/agsemo/agsemo.env`, which is outside the volume and is
 never copied. Provider keys can be re-issued, so keep them in a password manager, not in a backup.

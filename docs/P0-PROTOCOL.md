@@ -6,9 +6,9 @@ Allowed statuses are `PASS`, `FAIL`, `NOT_RUN` and `BLOCKED`
 
 A check that needs a secret, a live account, a host or the simulator is not marked `PASS` because ordinary offline CI is green
 
-## Current local verification snapshot
+## Local verification snapshot: 29 November 2026
 
-The following checks ran on [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39) on 29 November 2026
+The following local checks ran on [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39) on 29 November 2026, before the live deployment recorded below
 
 This summary records local evidence for the current source snapshot and does not transfer the historical per-check results below
 
@@ -28,6 +28,53 @@ This summary records local evidence for the current source snapshot and does not
 Simulator input came through the control API on a mapped Xvfb virtual display
 
 The visual review does not establish operation on physical glasses or live provider access
+
+## Live P0-04 run: 29 November 2026
+
+| Field | Value |
+|---|---|
+| Deployed source | [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a) |
+| Public origin | [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net) |
+| Run ID | `live-20261129-guild` |
+| Date | 29 November 2026 |
+| Test client | Even Hub simulator `0.9.5`, simulator control API; no physical G2 was used |
+| Status | PASS |
+
+### Scenario and result
+
+A user completed consent and pairing through Telegram and sent a live handoff that appeared in the G2 simulator
+
+At the user's request, the operator reviewed both preview pages and confirmed through the simulator control API with a long press
+
+The deployed service used a fixed reply template with `PLANNER_PROVIDER=none` and no STT configuration
+
+The live P0-04 run ended `SUCCEEDED`: one Notion page was created and one Telegram reply was sent, with one attempt for each write and the first external write beginning 436 ms after confirmation
+
+The Notion API readback returned HTTP 200, and the page title, data source and no-due value matched the preview
+
+The Telegram Bot API acknowledged message `387`; the Telegram native UI was not independently checked
+
+The two receipts matched the provider results, and the [live receipt screenshot](../apps/g2/docs/screens/live-2026-11-29-receipt.png) shows Done and both provider references
+
+The generated server report returned PASS
+
+The 396-line log scan found no matches across 17 secret-shaped patterns, three configured secrets and two demo phrases
+
+An API-only restart passed with the counts unchanged before and after: one principal, one session, one binding, one work item, two proposals (one expired and one succeeded), two outbox rows and two receipts
+
+### Host and data limits
+
+HTTPS checks passed with the root page and `/healthz` returning HTTP 200, while CORS accepted the configured simulator origin and rejected a foreign origin
+
+The live host used its persistent root disk, with about 1 GB free; no separate volume was attached and host-reboot persistence was not tested
+
+A daily backup with three-day retention is enabled, and the backup after the confirmed write passed its integrity check and scratch restore, recovering 16 tables with zero foreign-key errors
+
+Backups are on the same disk and do not protect against disk loss
+
+AI and STT providers were not configured or tested live
+
+The simulator result does not establish operation on physical G2 glasses
 
 ## Historical snapshot: 21 November 2026
 
