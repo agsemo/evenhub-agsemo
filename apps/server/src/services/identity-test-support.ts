@@ -44,8 +44,8 @@ export interface KitOptions {
   logger?: Logger;
 }
 
-// Privacy deletes personal demo usage even when a principal must remain as a tombstone.
-const OWN_MIGRATIONS = /^(001|1\d\d|203)_.*\.sql$/;
+// Privacy tests need demo usage and AI-turn usage migrations, including AI quota cleanup across sweeps.
+const OWN_MIGRATIONS = /^(001|1\d\d|202|203)_.*\.sql$/;
 
 export function createKit(options: KitOptions = {}): Kit {
   const clock = createTestClock();

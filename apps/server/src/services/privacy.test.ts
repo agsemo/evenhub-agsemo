@@ -46,6 +46,39 @@ test('retention bounds both demo counters to seven UTC dates', () => {
   }
 });
 
+test('retention prunes old AI usage on UTC date boundaries for active principals', () => {
+  const kit = createKit();
+  try {
+    const { principalId } = pairUser(kit, '2001');
+    const insert = kit.db.prepare('INSERT INTO ai_turn_usage (owner_id, day, turns, updated_at) VALUES (?, ?, ?, ?)');
+    kit.clock.set('2026-11-29T00:00:01.000Z');
+    const now = kit.clock.now();
+    const prior = '2026-11-21';
+    const cutoff = '2026-11-22';
+    const current = '2026-11-29';
+    insert.run(principalId, prior, 4, now.toISOString());
+    insert.run(principalId, cutoff, 5, now.toISOString());
+    insert.run(principalId, current, 30, now.toISOString());
+
+    // The injected clock is a fixed UTC timestamp; date-only quota keys are UTC calendar dates.
+    const rows = () => (kit.db.prepare('SELECT day, turns FROM ai_turn_usage WHERE owner_id = ? ORDER BY day').all(principalId) as { day: string; turns: number }[])
+      .map(({ day, turns }) => ({ day, turns }));
+    assert.deepEqual(rows().map((row) => row.day), [prior, cutoff, current]);
+
+    kit.privacy.runRetention();
+    assert.equal(countRows(kit, 'principals', 'id = ? AND deleted_at IS NULL', principalId), 1, 'the profile remains active');
+    assert.deepEqual(rows(), [{ day: cutoff, turns: 5 }, { day: current, turns: 30 }], 'cutoff day and full current quota remain');
+
+    kit.clock.set('2026-11-30T00:00:01.000Z');
+    kit.privacy.runRetention();
+    assert.deepEqual(rows(), [{ day: current, turns: 30 }], 'the prior cutoff date expires after UTC midnight');
+    kit.privacy.runRetention();
+    assert.deepEqual(rows(), [{ day: current, turns: 30 }], 'a repeated sweep is idempotent');
+  } finally {
+    kit.close();
+  }
+});
+
 function value(kit: ReturnType<typeof createKit>, sql: string, ...params: string[]): unknown {
   const row = kit.db.prepare(sql).get(...params) as Record<string, unknown> | undefined;
   return row === undefined ? undefined : Object.values(row)[0];

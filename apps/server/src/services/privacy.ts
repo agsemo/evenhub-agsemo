@@ -8,6 +8,7 @@ import type { ForgetResult, PrivacyDeps, PrivacyService, RetentionResult } from 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
+const AI_USAGE_RETENTION_DAYS = 7;
 
 /** How long failed pairing attempts stay. Longer than every lock window. */
 const FAILURE_KEEP_MS = DAY_MS;
@@ -200,6 +201,11 @@ export function createPrivacyService(deps: PrivacyDeps): PrivacyService {
         // Daily aggregates need only the current UTC day and the preceding six days.
         const quotaCutoff = new Date(nowMs - 6 * DAY_MS).toISOString().slice(0, 10);
         pruneDemoWrites(db, quotaCutoff);
+
+        // AI quota rows follow reserveAiTurn's seven-day UTC date policy: retain the cutoff date
+        // and anything newer, deleting only rows whose day is strictly before it.
+        const aiUsageCutoff = new Date(nowMs - AI_USAGE_RETENTION_DAYS * DAY_MS).toISOString().slice(0, 10);
+        changes('DELETE FROM ai_turn_usage WHERE day < ?', aiUsageCutoff);
 
         // Raw audio.
         const audioPurged = changes('DELETE FROM audio_buffers WHERE created_at <= ?', audioCutoff);
