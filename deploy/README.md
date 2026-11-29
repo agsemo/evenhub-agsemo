@@ -2,11 +2,17 @@
 
 Part of the [agsemo repository](../README.md)
 
-On 29 November 2026, source commit [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a) was deployed at [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net). HTTPS, the root page, `/healthz` and CORS checks passed; the [live P0-04 record](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) documents the Telegram and Notion writes
+At 09:33 UTC on 29 November 2026, source commit [`ad0663c`](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628) was deployed at [https://agsemo.ever-guild.net](https://agsemo.ever-guild.net), HTTPS, the root page, `/healthz` and CORS checks passed
+
+The running adapter hash matches the tested source, a fresh SQLite backup passed integrity checks before the switch and application record counts were preserved
+
+The previous release remains available for rollback, dependencies and the G2 package are unchanged
+
+The [live P0-04 record](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) documents Telegram and Notion writes on the previous release [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a), the missing-source reply scenario has not been rerun against real Telegram on the current release
 
 The live deployment used the existing isolated Docker and Caddy route; no other service was restarted
 
-The deployed host uses its persistent root disk with about 1 GB free
+The deployed host uses its persistent root disk, free-space pressure was resolved before this deployment
 
 No separate volume was attached and host-reboot persistence has not been tested
 
