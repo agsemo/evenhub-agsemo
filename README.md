@@ -3,7 +3,8 @@
 Answer a Telegram request from your G2 glasses and log its Notion task, with a single confirmation.
 
 agsemo is an app for the Even Realities G2 glasses. A teammate asks for something in a Telegram group. The glasses show
-the request together with the related open tasks from Notion. You pick a reply, read the exact result on the lenses, and
+the request with open tasks from Notion as context, filtered by the configured project when one is set. You pick a
+reply, read the exact result on the lenses, and
 confirm with a long press. Only then does a server create the Notion task and send the Telegram reply, and the glasses
 show one separate result for each of the two writes.
 
@@ -46,9 +47,10 @@ No organizer response about Telegram eligibility is recorded
    messages, and pairs the glasses with an 8-character code (`/pair CODE`). The glasses receive a revocable device
    token that lasts 24 hours.
 2. **Handoff.** In the one allowed group, `/handoff@bot <request>` (an explicit command addressed to the bot, nothing
-   else is read) becomes one work item. The server loads related open tasks from the Notion data source.
+   else is read) becomes one work item. The server loads open tasks from the Notion data source as context, filtered
+   by the configured project when one is set.
 3. **Card.** The glasses list the open items. A card shows the request, the due date, the source and, on a swipe, the
-   related Notion tasks.
+   open Notion tasks shown as context.
 4. **Reply.** The user picks one of the fixed reply templates, or, when a planner is configured, an AI draft (typed
    request or push-to-talk voice). A model only writes a draft. The server validates it against a strict schema and
    resolves the recipient and the due date itself.
@@ -109,7 +111,7 @@ in-process fake Telegram, Notion, Claude, OpenRouter and Whisper servers. "Simul
 |---|---|---|---|---|
 | Consent, pairing, revocation, `/forget` | yes | yes | pairing and re-pairing screens; live consent and pairing in the simulator | no |
 | Telegram handoff, group and consent checks, dedupe | yes | yes | live handoff shown in the simulator; dedupe covered by tests | no |
-| Related tasks and task creation in Notion | yes | yes | related tasks card; live page confirmed by API readback | no |
+| Open Notion task context and task creation | yes | yes | open tasks card; live page confirmed by API readback | no |
 | Reply templates, exact paginated preview | yes | yes | yes, including the paging of a long draft | no |
 | Confirm on a long press, no write before it | yes | yes | authorized live confirmation through simulator control API | no |
 | Receipts `SUCCEEDED`, `PARTIAL`, `FAILED`, `UNKNOWN`, no blind retry | yes | yes | live `SUCCEEDED`; `PARTIAL` and `UNKNOWN` on fakes; `FAILED` not run in the simulator | no |

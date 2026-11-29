@@ -63,6 +63,27 @@ The [dated protocol entry](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) 
 
 This live result does not change the dates of the initial implementation or the three fixes listed above
 
+## Further work after the source cutoff: 29 November 2026
+
+The source cutoff above remains [`8fc6634`](https://github.com/agsemo/evenhub-agsemo/commit/8fc66347a564e7de6157c71c25eb48f4fd5c3a39)
+
+The following later changes and demonstrations were recorded on 29 November
+
+- Commit [`ad0663c`](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628) changed Telegram replies to require the reviewed source message and refuse a standalone send if that message is unavailable
+- Local tests cover the refusal and partial result
+- The live rerun kept the source message, so deletion between preview and confirmation was not tested against Telegram
+- The strict-reply source was deployed and used for a live template rerun with the Even Hub simulator and real Telegram and Notion
+- The [P0 protocol](docs/P0-PROTOCOL.md#live-p0-04-rerun-on-ad0663c-29-november-2026) records source message 390, reply 391 and the returned Notion page ID
+- A separate 105-second [recorded demo](docs/P0-PROTOCOL.md#live-demo-recording-29-november-2026) used the same deployed source and records source message 393, reply 394 and its Notion page ID
+- These were operator-run simulator demonstrations, not tests on physical glasses
+- Commit [`ec0458f`](https://github.com/agsemo/evenhub-agsemo/commit/ec0458fc32b9988ad18eca9292269c09fdeeeada) updated the G2 development dependency Vite from 5.4.21 to 6.4.5 and the resolved esbuild version from 0.21.5 to 0.25.12
+
+These later changes and demonstrations are disclosed separately from the pre-build implementation and the three earlier fixes
+
+Their dates do not determine whether reuse of the pre-build work is allowed by the competition rules
+
+No organizer determination is recorded here
+
 ## What remains unverified
 
 - AI and STT provider access
