@@ -107,6 +107,33 @@ A fresh simulator session and normal pairing restored the UI, the cause and reco
 
 This is one additional operator-driven simulator run, not a physical G2 check, a three-person pilot or a completed demo video
 
+## Live demo recording: 29 November 2026
+
+[Watch the 105-second recording](https://agsemo.ever-guild.net/demo/) from [deployed commit ad0663c](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628), using Even Hub simulator `0.9.5` and real Telegram and Notion services
+
+The synthetic request was `Please send the launch checklist`, submitted from the real Telegram Web client as source message `393`
+
+The operator reviewed the exact reply, recipient, bot attribution, task title and absence of a deadline, then confirmed through the simulator long-press control at `16:31:50.656 UTC`
+
+Before confirmation, the proposal was `AWAITING_CONFIRMATION` with no outbox steps, the earlier Notion query returned no task with this title
+
+- Proposal: `prop_zn8BEvqElQJOMaScDJ2SIQ`, both steps succeeded on their first attempt
+- Notion started at `16:31:51.095 UTC`, returned page `427bcd0d-0b8d-812a-bea2-f896f17b4b98` and finished at `16:31:51.492 UTC`
+- Telegram started at `16:31:51.494 UTC` and returned reply `394` at `16:31:51.901 UTC`
+- Native Telegram Web showed reply `394` quoting source `393`, the recorded Notion interface showed the new title, no due date and the source link
+- API readback returned exactly one matching Notion page, its request ID and content matched this proposal
+- [G2 receipt](../apps/g2/docs/screens/live-demo-20261129-receipt.png) showed both provider results
+
+Ordering is established by server proposal and outbox timestamps, the minute-level `created_time` returned by Notion is not used to order events within that minute
+
+The temporary per-owner quota increase was restored to 4 after the run, existing counters were retained and the global limit stayed at 12
+
+The video keeps confirmation-to-receipt footage continuous at real speed, shortens reading pauses before confirmation and identifies the AI-generated narration on the final card
+
+The connection segment records teammate consent and explains owner pairing against an already paired owner session, it does not show a fresh owner pairing
+
+This verifies the recorded template path and both native service interfaces, physical G2, microphone, live model drafting, source-message deletion and a three-person pilot remain outside this run
+
 ## Historical snapshot: 21 November 2026
 
 The detailed P0 entries below preserve the checks on [commit 25853a6](https://github.com/agsemo/evenhub-agsemo/commit/25853a667b8779494afd48f5a9c70cb79ca476b8) and do not establish results for later source changes

@@ -17,6 +17,12 @@ The [live rerun protocol](docs/P0-PROTOCOL.md#live-p0-04-rerun-on-ad0663c-29-nov
 
 The deployed service uses templates, with AI, speech transcription and physical G2 operation still unverified
 
+[Watch the 1:45 live demo](https://agsemo.ever-guild.net/demo/) · [Download MP4](https://agsemo.ever-guild.net/demo/agsemo-105s.mp4)
+
+The recorded run shows a new request from Telegram Web, both G2 preview pages, one long-press confirmation, the created Notion task and the actual threaded Telegram reply, with [recording evidence](docs/P0-PROTOCOL.md#live-demo-recording-29-november-2026)
+
+The video uses the Even Hub simulator, a saved reply template and disclosed AI-generated narration
+
 ## Problem and audience
 
 People who run a small team in Telegram and keep tasks in Notion turn chat messages into commitments all day: someone asks
