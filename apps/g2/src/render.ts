@@ -112,14 +112,20 @@ export interface Renderer {
   expected(): ExpectedView;
   /** True when the last attempt did not reach the glasses. */
   failed(): boolean;
+  /** True when a bridge draw did not settle in time and this renderer must not draw again. */
+  stalled(): boolean;
   /** Draws the last requested view again after a failure. */
   retry(): Promise<void>;
 }
+
+export const DEFAULT_RENDER_BRIDGE_TIMEOUT_MS = 15_000;
 
 export function createRenderer(
   bridge: RenderBridge,
   log: (message: string) => void,
   now: () => number = () => Date.now(),
+  bridgeTimeoutMs = DEFAULT_RENDER_BRIDGE_TIMEOUT_MS,
+  onStall?: () => void,
 ): Renderer {
   let serial = 0;
   let created = false;
@@ -129,6 +135,48 @@ export function createRenderer(
   let queued: { view: ViewSpec; revision: number } | null = null;
   let last: { view: ViewSpec; revision: number } | null = null;
   let hasFailed = false;
+  let hasStalled = false;
+
+  function bridgeCall<T>(method: string, call: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        hasStalled = true;
+        hasFailed = true;
+        queued = null;
+        onScreen = { ...onScreen, capture: null };
+        log(`render bridge timed out: ${method}`);
+        try {
+          onStall?.();
+        } catch (error) {
+          log(`render stall callback failed: ${error instanceof Error ? error.name : 'error'}`);
+        }
+        reject(new Error(`render bridge timed out: ${method}`));
+      }, bridgeTimeoutMs);
+      call.then(
+        (value) => {
+          clearTimeout(timer);
+          if (settled) {
+            log(`late render bridge completion ignored: ${method}`);
+            return;
+          }
+          settled = true;
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          if (settled) {
+            log(`late render bridge failure ignored: ${method}`);
+            return;
+          }
+          settled = true;
+          reject(error);
+        },
+      );
+    });
+  }
 
   /** The draw time moves only when the revision or the capturing container is new. */
   function arrived(revision: number, capture: CaptureTarget): ExpectedView {
@@ -141,12 +189,18 @@ export function createRenderer(
 
     if (!created) {
       serial += 1;
-      const result = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(pageObjects(view, serial, log)));
+      const result = await bridgeCall(
+        'createStartUpPageContainer',
+        bridge.createStartUpPageContainer(new CreateStartUpPageContainer(pageObjects(view, serial, log))),
+      );
       log(`createStartUpPageContainer result=${result}`);
       if (result !== StartUpPageCreateResult.success) {
         // After a WebView restart the host may still hold the page of the previous run. Replacing it
         // gives the same result as a first create.
-        const replaced = await bridge.rebuildPageContainer(new RebuildPageContainer(pageObjects(view, serial, log)));
+        const replaced = await bridgeCall(
+          'rebuildPageContainer',
+          bridge.rebuildPageContainer(new RebuildPageContainer(pageObjects(view, serial, log))),
+        );
         if (!replaced) {
           log('rebuildPageContainer returned false');
           hasFailed = true;
@@ -159,7 +213,10 @@ export function createRenderer(
       // No input is accepted while the old page is being replaced.
       const before = onScreen;
       onScreen = { revision: before.revision, shownAt: before.shownAt, capture: null };
-      const ok = await bridge.rebuildPageContainer(new RebuildPageContainer(pageObjects(view, serial, log)));
+      const ok = await bridgeCall(
+        'rebuildPageContainer',
+        bridge.rebuildPageContainer(new RebuildPageContainer(pageObjects(view, serial, log))),
+      );
       if (!ok) {
         log('rebuildPageContainer returned false');
         onScreen = before;
@@ -171,8 +228,9 @@ export function createRenderer(
         const name = nameOf(box.name, shown.serial);
         if (shown.contents.get(name) === box.content) continue;
         const content = safeContent(box.content, log);
-        const ok = await bridge.textContainerUpgrade(
-          new TextContainerUpgrade({ containerID: box.id, containerName: name, content }),
+        const ok = await bridgeCall(
+          'textContainerUpgrade',
+          bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: box.id, containerName: name, content })),
         );
         if (!ok) {
           log('textContainerUpgrade returned false');
@@ -197,12 +255,13 @@ export function createRenderer(
   }
 
   async function show(view: ViewSpec, revision: number): Promise<void> {
+    if (hasStalled) return;
     queued = { view, revision };
     last = queued;
     if (running) return;
     running = true;
     try {
-      while (queued !== null) {
+      while (queued !== null && !hasStalled) {
         const job = queued;
         queued = null;
         try {
@@ -221,8 +280,9 @@ export function createRenderer(
     show,
     expected: () => onScreen,
     failed: () => hasFailed,
+    stalled: () => hasStalled,
     retry: async () => {
-      if (hasFailed && last !== null && !running) await show(last.view, last.revision);
+      if (hasFailed && !hasStalled && last !== null && !running) await show(last.view, last.revision);
     },
   };
 }

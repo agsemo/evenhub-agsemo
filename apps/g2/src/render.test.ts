@@ -110,6 +110,38 @@ test('no input is accepted while a rebuild is in flight, and the new page is exp
   assert.equal(renderer.expected().capture?.kind, 'list');
 });
 
+test('a timed-out rebuild quarantines input and ignores its late completion without overlapping another draw', async () => {
+  const bridge = new FakeBridge();
+  const logs: string[] = [];
+  const renderer = createRenderer(bridge, (message) => logs.push(message), () => 100, 15);
+  await renderer.show(buildView(root(1)), 1);
+  let release!: () => void;
+  bridge.rebuildGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  const inFlight = renderer.show(buildView(listScreen), 2);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(renderer.failed(), true);
+  assert.equal(renderer.stalled(), true);
+  assert.equal(renderer.expected().capture, null, 'events from the old page cannot be accepted');
+  assert.equal(renderer.expected().revision, 1, 'a pending draw never publishes the new revision');
+  const rebuildsAtTimeout = bridge.count('rebuild');
+
+  await renderer.show(buildView(detailScreen(0)), 3);
+  assert.equal(bridge.count('rebuild'), rebuildsAtTimeout, 'the quarantined renderer never overlaps another bridge draw');
+  release();
+  await inFlight;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  assert.equal(bridge.capture?.kind, 'list', 'the fake host may apply the late operation');
+  assert.equal(renderer.expected().capture, null, 'late completion does not restore input capture');
+  assert.equal(renderer.expected().revision, 1, 'late completion does not publish stale revision 2');
+  assert.equal(renderer.stalled(), true);
+  assert.equal(bridge.count('rebuild'), rebuildsAtTimeout);
+  assert.ok(logs.some((message) => message.includes('late render bridge completion ignored: rebuildPageContainer')));
+});
+
 test('the revision on screen changes only after the text really reached the glasses', async () => {
   const bridge = new FakeBridge();
   const renderer = createRenderer(bridge, quiet);

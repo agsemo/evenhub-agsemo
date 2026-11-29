@@ -5,6 +5,7 @@ import { API_BASE } from './env.ts';
 import { createMic } from './mic.ts';
 import { createRuntime } from './runtime.ts';
 import type { TokenRef } from './runtime.ts';
+import { showRenderRecovery } from './render-recovery.ts';
 import { createSessionStore } from './storage.ts';
 
 function log(message: string): void {
@@ -27,6 +28,7 @@ const runtime = createRuntime({
   token,
   now: () => Date.now(),
   log,
+  onRenderStall: showRenderRecovery,
 });
 
 log(`api origin ${apiOrigin(API_BASE)}`);

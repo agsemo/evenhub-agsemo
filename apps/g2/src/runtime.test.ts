@@ -21,7 +21,7 @@ interface Rig {
   clock: { now: number };
 }
 
-function rig(options: { bridge?: FakeBridge; server?: FakeServer; token?: string | null; resume?: string | null; mic?: (bridge: FakeBridge) => Mic } = {}): Rig {
+function rig(options: { bridge?: FakeBridge; server?: FakeServer; token?: string | null; resume?: string | null; mic?: (bridge: FakeBridge) => Mic; renderTimeoutMs?: number; onRenderStall?: () => void } = {}): Rig {
   const bridge = options.bridge ?? new FakeBridge();
   const server = options.server ?? new FakeServer();
   const clock = { now: 1_000_000 };
@@ -31,7 +31,7 @@ function rig(options: { bridge?: FakeBridge; server?: FakeServer; token?: string
   if (options.token !== undefined && options.token !== null) bridge.storage.set('agsemo.session', JSON.stringify({ t: options.token, e: clock.now + 3_600_000 }));
   if (options.resume !== undefined && options.resume !== null) bridge.storage.set('agsemo.resume', options.resume);
   const api = createApi({ base: 'http://api.test', fetch: server.fetch, getToken: () => token.value });
-  const runtime = createRuntime({ bridge, api, store, mic: options.mic === undefined ? createMic(bridge) : options.mic(bridge), token, now: () => clock.now, log: (m) => logs.push(m) });
+  const runtime = createRuntime({ bridge, api, store, mic: options.mic === undefined ? createMic(bridge) : options.mic(bridge), token, now: () => clock.now, log: (m) => logs.push(m), renderTimeoutMs: options.renderTimeoutMs, onRenderStall: options.onRenderStall });
   return { bridge, server, runtime, token, logs, clock };
 }
 
@@ -152,6 +152,61 @@ test('P0-11 PARTIAL and UNKNOWN receipts show a status for each write', async ()
   await send(u, u.bridge.click());
   await send(u, LONG_PRESS(u.bridge), 1_000);
   assert.ok(u.bridge.body().split('\n').includes('Telegram result unknown. Do not retry yet.'));
+});
+
+test('a stalled receipt-to-inbox draw shows recovery before requesting host exit and ignores late completion and stale gestures', async () => {
+  let recoveries = 0;
+  let shutdownsAtRecovery = -1;
+  let r!: Rig;
+  r = rig({ token: 'dev_token_for_tests_only', renderTimeoutMs: 20, onRenderStall: () => {
+    recoveries += 1;
+    shutdownsAtRecovery = r.bridge.count('shutdown');
+  } });
+  await toPreview(r);
+  await send(r, r.bridge.click());
+  await send(r, LONG_PRESS(r.bridge), 1_000);
+  assert.equal(r.server.confirmed.length, 1, 'the original confirmed write happened once');
+  assert.equal(r.runtime.state().screen.kind, 'receipt');
+  const receiptRevision = r.runtime.state().rev;
+  const oldReceiptContainer = r.bridge.capture!;
+
+  let releaseDraw!: () => void;
+  r.bridge.rebuildGate = new Promise<void>((resolve) => {
+    releaseDraw = resolve;
+  });
+  await send(r, r.bridge.click());
+  assert.equal(r.runtime.state().screen.kind, 'inbox', 'the app state moved on while the bridge rebuild remained pending');
+  assert.ok(r.runtime.state().rev > receiptRevision);
+  r.bridge.shutDownPageContainer = async (mode) => {
+    r.bridge.calls.push({ method: 'shutdown', detail: mode });
+    throw new Error('simulated shutdown rejection');
+  };
+
+  r.runtime.onEvent(r.bridge.scrollOn(oldReceiptContainer, 'down'));
+  r.runtime.onEvent(LONG_PRESS(r.bridge));
+  r.runtime.tick();
+  await r.runtime.idle();
+  assert.equal(recoveries, 1, 'visible recovery is notified before the host exit request');
+  assert.equal(shutdownsAtRecovery, 0, 'the WebView fallback is installed before the rejected host exit request');
+  assert.equal(r.bridge.capture?.name, oldReceiptContainer.name, 'the fake host still displays its old page before the late bridge response');
+  assert.equal(r.runtime.state().screen.kind, 'inbox');
+  assert.equal(r.server.confirmed.length, 1, 'stale preview gestures cannot repeat the confirmed write');
+  assert.equal(r.server.count('POST', '/v1/proposals/prop_1/confirm'), 1);
+  assert.equal(r.bridge.count('shutdown'), 1, 'a stalled draw requests one host exit');
+  assert.ok(r.logs.includes('render stalled; requesting host exit'));
+
+  const rebuildsAtFailure = r.bridge.count('rebuild');
+  releaseDraw();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  r.runtime.tick();
+  await r.runtime.idle();
+  assert.equal(recoveries, 1, 'the recovery UI is shown only once');
+  assert.equal(r.runtime.state().screen.kind, 'inbox');
+  assert.equal(r.bridge.count('rebuild'), rebuildsAtFailure, 'late completion does not start another draw or publish an expected view');
+  assert.equal(r.bridge.capture?.kind, 'list', 'the fake host applied the late rebuild, but renderer remains quarantined');
+  assert.equal(r.bridge.count('shutdown'), 1, 'late completion does not request repeated restarts');
+  assert.equal(r.server.confirmed.length, 1);
+  assert.equal(r.server.count('POST', '/v1/proposals/prop_1/confirm'), 1);
 });
 
 test('P0-11 root double click shows the system exit dialog and deeper screens go back', async () => {

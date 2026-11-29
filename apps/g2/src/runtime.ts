@@ -31,6 +31,10 @@ export interface RuntimeDeps {
   token: TokenRef;
   now: () => number;
   log: (message: string) => void;
+  /** Override the bridge-draw watchdog in deterministic tests. */
+  renderTimeoutMs?: number;
+  /** Called synchronously on the first timed-out bridge draw, before requesting host exit. */
+  onRenderStall?: () => void;
 }
 
 export interface Runtime {
@@ -51,7 +55,7 @@ const POLL_MS = 2000;
 
 export function createRuntime(deps: RuntimeDeps): Runtime {
   const { bridge, api, store, mic, token, now, log } = deps;
-  const renderer = createRenderer(bridge, log, now);
+  const renderer = createRenderer(bridge, log, now, deps.renderTimeoutMs, deps.onRenderStall);
   let state = initialState();
   let normalizer: NormalizerState = initialNormalizerState;
   let pairing: { sessionId: string; pollSecret: string } | null = null;
@@ -59,6 +63,7 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
   let pollInFlight = false;
   // False while the app is not in the foreground: nothing is polled or drawn, the microphone stays closed.
   let foreground = true;
+  let exitRequested = false;
   const pending = new Set<Promise<unknown>>();
 
   function track(work: Promise<unknown>): void {
@@ -288,6 +293,14 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
     tick() {
       if (!foreground) return;
       dispatch({ type: 'tick', at: now() });
+      if (renderer.stalled()) {
+        if (!exitRequested) {
+          exitRequested = true;
+          log('render stalled; requesting host exit');
+          track(bridge.shutDownPageContainer(1));
+        }
+        return;
+      }
       if (renderer.failed()) track(renderer.retry());
     },
 
