@@ -9,11 +9,11 @@ show one separate result for each of the two writes.
 
 The app is live at [agsemo.ever-guild.net](https://agsemo.ever-guild.net), deployed from [source commit ad0663c](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628) at 09:33 UTC on 29 November 2026
 
-On the previous release [4ac9e23](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a), one real Telegram request completed the template flow through Even Hub simulator `0.9.5`, creating a Notion task and sending a Telegram reply after both preview pages were reviewed and the operator confirmed with a long press
+On this release, a new real Telegram request completed the template flow through Even Hub simulator `0.9.5`, creating a Notion task and sending Telegram reply `391` after both preview pages were reviewed and the operator confirmed with a long press
 
-The current release requires the reviewed Telegram source message to exist when sending its reply, deployment checks passed and a new live write scenario has not been recorded
+The current release requires the reviewed Telegram source message to exist when sending its reply, the successful rerun kept its source message in place and does not test deletion of that source
 
-The [live protocol](docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) records the provider results, receipt and deployment checks, while the [local verification snapshot](docs/P0-PROTOCOL.md#local-verification-snapshot-29-november-2026) records 1000 root tests, 235 G2 tests, all 31 UI checks and six basic simulator checks passing
+The [live rerun protocol](docs/P0-PROTOCOL.md#live-p0-04-rerun-on-ad0663c-29-november-2026) records the new provider results, receipt and Notion UI check, while the [local verification snapshot](docs/P0-PROTOCOL.md#local-verification-snapshot-29-november-2026) records 1000 root tests, 235 G2 tests, all 31 UI checks and six basic simulator checks passing
 
 The deployed service uses templates, with AI, speech transcription and physical G2 operation still unverified
 

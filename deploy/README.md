@@ -8,7 +8,7 @@ The running adapter hash matches the tested source, a fresh SQLite backup passed
 
 The previous release remains available for rollback, dependencies and the G2 package are unchanged
 
-The [live P0-04 record](../docs/P0-PROTOCOL.md#live-p0-04-run-29-november-2026) documents Telegram and Notion writes on the previous release [`4ac9e23`](https://github.com/agsemo/evenhub-agsemo/commit/4ac9e23c0e52d8c1dbe85b9e74c7969c263ffe7a), the missing-source reply scenario has not been rerun against real Telegram on the current release
+The [live P0-04 rerun](../docs/P0-PROTOCOL.md#live-p0-04-rerun-on-ad0663c-29-november-2026) documents new Telegram and Notion writes on this release at 10:01 UTC, the missing-source reply scenario remains untested against real Telegram
 
 The live deployment used the existing isolated Docker and Caddy route; no other service was restarted
 

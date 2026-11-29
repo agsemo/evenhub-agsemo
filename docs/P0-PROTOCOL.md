@@ -76,6 +76,37 @@ AI and STT providers were not configured or tested live
 
 The simulator result does not establish operation on physical G2 glasses
 
+## Live P0-04 rerun on ad0663c: 29 November 2026
+
+Run `live-ad0663c-20261129` used deployed source [ad0663c](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628) at the same live origin, with Even Hub simulator `0.9.5`, the fixed reply template and real Telegram and Notion services
+
+The user sent a new handoff, source message `390`, then paired a fresh simulator session after the old session stopped updating its display
+
+The operator reviewed both preview pages and confirmed through the simulator control API at `10:01:12.922 UTC`, the reply targeted the test group and the Notion task had no due date
+
+Before confirmation, this proposal had no outbox steps or receipts and the Notion query found no page with the new title
+
+| Check | Result |
+|---|---|
+| Proposal | `prop_-hyMWUGFp8X6kK2QamxXzw`, revision 1, `SUCCEEDED` |
+| Notion | Page `427bcd0d-0b8d-816a-b19a-e7a58e226dc4`, one attempt, API readback HTTP 200 |
+| Notion content | Title, data source, no-due value and source link to message `390` matched the preview, the page was also opened in the Notion interface |
+| Telegram | Bot API acknowledged reply `391`, one attempt, native Telegram UI not independently checked |
+| Ordering | First write started 120 ms after confirmation, no outbox step or receipt existed before confirmation |
+| G2 receipt | [Done, Notion created and Telegram sent](../apps/g2/docs/screens/live-ad0663c-receipt.png) |
+| Log scan | 110 lines checked against 17 secret-shaped patterns, no matches |
+| Backup | A fresh SQLite backup after the run passed its integrity check |
+
+The two existing writes from the earlier run remained separate from this proposal
+
+The successful path kept its source message, deletion of the source between preview and confirmation has not been tested against real Telegram
+
+Before the rerun, the old simulator session logged inbox revision 22 while still displaying receipt revision 20, later gestures were rejected as stale and no new writes occurred from that view
+
+A fresh simulator session and normal pairing restored the UI, the cause and recovery path are tracked in [issue 47](https://github.com/agsemo/evenhub-agsemo/issues/47)
+
+This is one additional operator-driven simulator run, not a physical G2 check, a three-person pilot or a completed demo video
+
 ## Historical snapshot: 21 November 2026
 
 The detailed P0 entries below preserve the checks on [commit 25853a6](https://github.com/agsemo/evenhub-agsemo/commit/25853a667b8779494afd48f5a9c70cb79ca476b8) and do not establish results for later source changes
