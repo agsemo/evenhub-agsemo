@@ -60,7 +60,7 @@ Text widths are an estimate. Only Latin and Cyrillic text was measured in the si
 
 After a foreground exit event (in any envelope) the app stops polling and drawing, keeps the microphone closed, and on the foreground enter event redraws and fetches the active screen once.
 
-If a glasses display update does not complete, the app blocks further input and shows a `Display update failed` message in its WebView with a `Reload app` button. Reloading starts the app again and fetches current server state; it does not repeat a pending confirmation. If the host bridge is unavailable too, use EvenHub to close and reopen the app. Pair again only if the stored session is no longer available after reload.
+If a glasses display update does not complete, the app blocks further input and shows a `Display update failed` message in its WebView with a `Reload app` button. Reloading starts the app again and fetches current server state; it does not repeat a pending confirmation. If the host bridge is unavailable too, use EvenHub to close and reopen the app. Pair again only if the stored session is no longer available after reload
 
 ## Voice
 

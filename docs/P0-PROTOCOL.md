@@ -382,3 +382,45 @@ leaves one fake server open and the run does not end.
 Checks that no automated test can settle (voice on the glasses, relative time on a device, revocation by hand, prompt
 injection by hand, Notion schema mismatch against a real workspace, rate limits) are in
 [MANUAL-CHECKLIST.md](MANUAL-CHECKLIST.md).
+
+## Current P0 verification – final candidate
+
+This appendix records checks against [source commit 5c1128e](https://github.com/agsemo/evenhub-agsemo/commit/5c1128ef5227e815238df6f55eaec3084557adc6) on 29 November 2026
+
+| Check | Result | Scope |
+|---|---|---|
+| Root tests | 1,001 of 1,001 passed, 0 failed, 0 skipped | Local tests and fakes |
+| Root typecheck | PASS | Hook on the final candidate |
+| G2 tests | 237 of 237 passed, 0 skipped | Local tests and fakes |
+| G2 typecheck and build | PASS | Final candidate |
+| Basic simulator smoke | 6 of 6 PASS | Simulator |
+| UI simulator smoke | 31 of 31 PASS | Simulator control API |
+| Pending-render recovery rehearsal | 17 of 17 PASS | Synthetic pending rebuild on the same WebView |
+| Public hygiene, bundle scan and package manifest/content checks | PASS | Final candidate |
+| History scan | PASS, 24 commits and 515 distinct file versions | All refs at final candidate |
+| Production package artifact | Manifest, content and bundle verified; SHA-256 `5dc9de924ccdcc652eda1417def1b5796689659b2e57eb43e5c05de420635424` | Built with `AGSEMO_API_BASE=https://agsemo.ever-guild.net` |
+
+The test totals do not establish hardware behavior or live provider behavior
+
+| ID | Current result | Evidence scope |
+|---|---|---|
+| P0-01 | PASS | Root tests, local fakes |
+| P0-02 | PASS | Root tests, local fakes |
+| P0-03 | PASS | Root tests, local fakes |
+| P0-04 | PASS on deployed [`ad0663c`](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628) only | Live Telegram and Notion run recorded in [the 29 November rerun](#live-p0-04-rerun-on-ad0663c-29-november-2026); no fresh live run on [`5c1128e`](https://github.com/agsemo/evenhub-agsemo/commit/5c1128ef5227e815238df6f55eaec3084557adc6) |
+| P0-05 | PASS | Root tests and simulator, no external writes before confirmation |
+| P0-06 | PASS | Root tests, local fakes |
+| P0-07 | PASS | Root tests, local fakes |
+| P0-08 | PASS | Root tests and simulator controlled clock |
+| P0-09 | PASS | Root tests, simulated provider failure and `PARTIAL` state |
+| P0-10 | PASS for tested timeout/restart cases | Root tests, local fakes; no host reboot claim |
+| P0-11 | PASS for simulator checks | UI smoke and synthetic recovery rehearsal; no physical G2 or microphone check |
+| P0-12 | PASS | Hygiene, bundle, package and final history checks; live-log evidence is dated separately |
+
+The production package was built and verified but was not deployed for a new live write during this verification
+
+The separate same-WebView rehearsal exercised a synthetic pending render rebuild and retained the session; it does not reproduce the original idle failure or establish its cause, tracked in [issue 47](https://github.com/agsemo/evenhub-agsemo/issues/47)
+
+The live P0-04 result remains tied to deployed [commit ad0663c](https://github.com/agsemo/evenhub-agsemo/commit/ad0663c872f2502d3ddf4206ffab75ca1a406628), with evidence in the recorded rerun above; this appendix does not claim fresh live verification against the final candidate
+
+No three-person pilot was run because three distinct participants were unavailable, so [issue 32](https://github.com/agsemo/evenhub-agsemo/issues/32) remains open
