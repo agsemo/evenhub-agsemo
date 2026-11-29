@@ -20,6 +20,7 @@ import { loadConfig } from '../../../apps/server/src/config.ts';
 import { applyServerTimeouts } from '../../../apps/server/src/http/server.ts';
 import { createLogger } from '../../../apps/server/src/log.ts';
 import { decodeRgbaPng, litPixels } from '../src/png.ts';
+import { futureDueFixture } from './smoke-ui-fixtures.ts';
 
 // P0-11 and screen captures against the real simulator. The server is the real app on a temporary
 // SQLite file with a fake Telegram Bot API, a fake Notion API and a fake Claude Messages API (the real
@@ -323,7 +324,7 @@ async function startBackend(vitePort: number) {
     code: () => pairingCode,
     pairingsIssued: () => pairingsIssued,
     lastRequestAt: () => seen[seen.length - 1]?.at ?? 0,
-    /** Display fixture: the Telegram handoff carries no due date, so one is set on the stored item. */
+    /** Display fixture: Telegram ingestion leaves due_at unset, so set it on the stored item. */
     setDue(summaryPrefix: string, dueAt: string): void {
       const row = app.deps.db.prepare('SELECT id FROM work_items WHERE summary LIKE ?').get(`${summaryPrefix}%`) as { id: string } | undefined;
       if (row === undefined) throw new Error(`no stored item starts with: ${summaryPrefix}`);
@@ -367,10 +368,12 @@ async function startBackend(vitePort: number) {
       await deliver(privateMessage({ updateId: updateId++, from: OWNER, text: `/pair ${code}` }));
     },
     async handoff(text: string) {
+      const fixture = futureDueFixture(skewedClock.nowMs());
       await deliver(
         groupMessage({
           updateId: updateId++,
           messageId: messageId++,
+          date: fixture.messageDate,
           chatId: GROUP.chatId,
           topicId: GROUP.topicId,
           title: GROUP.title,
@@ -661,10 +664,11 @@ async function main(): Promise<void> {
   );
   await backend.handoff('Confirm the venue booking for the offsite.');
   await backend.handoff('Share the launch checklist with the team.');
-  await backend.handoff('Book the demo room for Friday.');
-  // The handoff itself carries no due date (the server stores none for a Telegram handoff). A synthetic
-  // due date is set on one stored item so the card and the preview show an absolute date with its zone.
-  const due = new Date(Date.now() + 3 * 86_400_000);
+  const roomDue = futureDueFixture(skewedClock.nowMs()).dueDate;
+  await backend.handoff(`Book the demo room on ${roomDue}.`);
+  // The room request has an explicit future date in its text. Separately, set a synthetic due_at on
+  // the Orion item so its card and preview show an absolute date with its zone before draft parsing.
+  const due = new Date(skewedClock.nowMs() + 3 * 86_400_000);
   due.setUTCHours(15, 0, 0, 0);
   backend.setDue(ORION, due.toISOString());
   await waitFor('root shows 5 items', async () => {
